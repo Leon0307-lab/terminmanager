@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Administratoren haben das Custom Claim admin=true (siehe scripts/set-admin.mjs).
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    // Öffentliche Besucher greifen NIE direkt auf Firestore zu. Buchungen laufen über die
+    // Server-API (Admin SDK), die Regeln prüft und den Doppelbuchungsschutz per Transaktion erzwingt.
+
+    // Termine und Slot-Sperren: Admin darf lesen, geschrieben wird ausschließlich serverseitig.
+    match /appointments/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /slotLocks/{id} {
+      allow read, write: if false;
+    }
+    match /auditLog/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Stammdaten: Admin liest und pflegt.
+    match /calendars/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /appointmentTypes/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /persons/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /availability/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /emailTemplates/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /settings/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /waitlist/{id} {
+      allow read, update, delete: if isAdmin();
+      allow create: if false; // Einträge entstehen über /api/waitlist
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
