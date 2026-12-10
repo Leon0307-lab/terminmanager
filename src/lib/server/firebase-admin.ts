@@ -2,19 +2,13 @@ import "server-only";
 import { App, cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { normalizePrivateKey } from "../private-key";
 import { HttpError } from "./http";
 
 function required(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`Umgebungsvariable ${name} fehlt (siehe .env.example).`);
   return v;
-}
-
-/** Entfernt typische Kopierfehler: umschließende Anführungszeichen, echte statt \\n-Zeilenumbrüche, Leerraum. */
-export function normalizePrivateKey(raw: string): string {
-  let k = raw.trim();
-  if ((k.startsWith('"') && k.endsWith('"')) || (k.startsWith("'") && k.endsWith("'"))) k = k.slice(1, -1);
-  return k.replace(/\\n/g, "\n").replace(/\r/g, "").trim() + "\n";
 }
 
 function app(): App {
