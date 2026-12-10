@@ -61,7 +61,7 @@ export default function EinstellungenPage() {
           </div>
           <hr className="border-slate-200 dark:border-slate-800" />
           <h2 className="font-semibold">Datensicherung</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-300">Täglich um 02:00 UTC legt Vercel Cron automatisch ein Backup in Firebase Storage ab (die letzten 30 bleiben). Zusätzlich:</p>
+          <p className="text-sm text-slate-600 dark:text-slate-300">Täglich um 02:00 UTC legt Vercel Cron automatisch ein Backup in Firestore ab (die letzten 14 bleiben). Das schützt vor versehentlichem Löschen, nicht vor dem Verlust des Projekts – deshalb zusätzlich regelmäßig:</p>
           <button className="btn-secondary" onClick={() => adminFile("/api/admin/backup", { download: true, filename: "terminmanager-backup.json" }).catch((e) => toast(errMsg(e), "error"))}>Backup jetzt herunterladen (JSON)</button>
         </Card>
 

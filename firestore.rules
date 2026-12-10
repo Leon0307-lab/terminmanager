@@ -47,6 +47,11 @@ service cloud.firestore {
       allow create: if false; // Einträge entstehen über /api/waitlist
     }
 
+    // Backups schreibt nur der Server (Admin SDK), Clients haben keinen Zugriff.
+    match /backups/{document=**} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

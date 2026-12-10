@@ -3,7 +3,7 @@
 Digitaler Terminmanager für Avdija IT & Digitalservice: öffentliches Buchungsportal per QR-Code, Adminbereich mit Kalender,
 Terminzettel als A4-PDF (mit **QR-Code und Code-128-Barcode der Termin-ID**), E-Mails über Resend.
 
-**Stack:** Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS · Firebase (Firestore, Auth, Storage) · Resend · Vercel
+**Stack:** Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS · Firebase (Firestore, Auth) · Resend · Vercel
 
 ## Wichtig: Status
 
@@ -24,11 +24,11 @@ npm run dev
 1. [console.firebase.google.com](https://console.firebase.google.com) → Projekt anlegen.
 2. **Firestore** anlegen, Standort in der EU (z. B. `eur3` oder `europe-west3` Frankfurt).
 3. **Authentication** → Anmeldemethode „E-Mail/Passwort“ aktivieren → unter „Users“ dein Konto anlegen.
-4. **Storage** aktivieren (EU-Standort) – wird für die automatischen Backups genutzt.
+4. **Storage wird nicht benötigt** (kein Bezahlplan nötig). Backups liegen in Firestore.
 5. Projekteinstellungen → „Meine Apps“ → Web-App registrieren → die `NEXT_PUBLIC_FIREBASE_*`-Werte übernehmen.
 6. Projekteinstellungen → Dienstkonten → „Neuen privaten Schlüssel generieren“ → `project_id`, `client_email`, `private_key` in
    `FIREBASE_ADMIN_*` eintragen. **Die JSON-Datei niemals ins Repository legen.**
-7. Regeln und Indizes veröffentlichen: `npm i -g firebase-tools && firebase login && firebase deploy --only firestore,storage`
+7. Regeln und Indizes veröffentlichen: `npm i -g firebase-tools && firebase login && firebase deploy --only firestore`
    (Projekt vorher mit `firebase use <projekt-id>` wählen).
 8. Admin freischalten (einmalig, danach ab- und anmelden):
    `node --env-file=.env.local scripts/set-admin.mjs deine@mail.de`
@@ -64,7 +64,7 @@ Ohne diese Werte läuft die App weiter, E-Mails werden dann übersprungen (Termi
 | E-Mails | Bestätigung (mit PDF), Änderung, Absage, Warteliste; Vorlagen mit Platzhaltern editierbar |
 | Admin | Dashboard, Kalender Tag/Woche/Monat mit Drag-and-drop, Termine/Suche/Filter, Personen, Warteliste, Statistik |
 | Verfügbarkeit | Wochentage/Zeiten, Pausen, Urlaub, Sperrzeiten, Feiertage NRW, Vorlauf, Vorausbuchung, Puffer, Terminarten |
-| Erweiterungen | Tagesübersicht (PDF mit Barcodes), Serientermine, Warteliste, ICS-Abo, Sammel-PDF aller Terminzettel, Backups, Änderungsprotokoll |
+| Erweiterungen | Tagesübersicht (PDF mit Barcodes), Serientermine, Warteliste, ICS-Abo, Sammel-PDF aller Terminzettel, Backups (Firestore + JSON-Download), Änderungsprotokoll |
 
 ## Tests
 `npm test` prüft u. a.: Code 128 gegen eine unabhängige Implementierung, Zeitzonen und Sommerzeit, Feiertage, Slot-Berechnung
