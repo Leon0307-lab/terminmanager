@@ -19,9 +19,10 @@ export async function POST(req: NextRequest) {
 
     const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
     if (!token) throw new HttpError(401, "Nicht angemeldet.", "UNAUTHENTICATED");
+    const auth = adminAuth(); // Konfigurationsfehler hier sichtbar machen
     let decoded;
     try {
-      decoded = await adminAuth().verifyIdToken(token);
+      decoded = await auth.verifyIdToken(token);
     } catch {
       throw new HttpError(401, "Anmeldung abgelaufen. Bitte neu anmelden.", "UNAUTHENTICATED");
     }

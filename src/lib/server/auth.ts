@@ -12,9 +12,10 @@ export async function requireAdmin(req: Request): Promise<AdminUser> {
   const header = req.headers.get("authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) throw new HttpError(401, "Nicht angemeldet.", "UNAUTHENTICATED");
+  const auth = adminAuth(); // Konfigurationsfehler hier sichtbar machen, nicht als "abgelaufen" tarnen
   let decoded;
   try {
-    decoded = await adminAuth().verifyIdToken(token);
+    decoded = await auth.verifyIdToken(token);
   } catch {
     throw new HttpError(401, "Anmeldung abgelaufen. Bitte neu anmelden.", "UNAUTHENTICATED");
   }
