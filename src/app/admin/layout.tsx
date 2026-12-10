@@ -34,17 +34,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
   if (auth.loading) return <Spinner />;
   if (!auth.user) return <Login />;
-  if (!auth.isAdmin) {
-    return (
-      <main className="mx-auto max-w-md px-4 py-16 text-center">
-        <p className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-          Das Konto <strong>{auth.user.email}</strong> hat keine Administratorrechte. Führen Sie einmalig
-          <code className="mx-1 rounded bg-white px-1">npm run set-admin -- {auth.user.email}</code> aus und melden Sie sich neu an.
-        </p>
-        <button className="btn-secondary mt-4" onClick={() => signOut(fbAuth())}>Abmelden</button>
-      </main>
-    );
-  }
+  if (!auth.isAdmin) return <NoAdmin email={auth.user.email} />;
 
   return (
     <div className="min-h-screen lg:flex">
@@ -108,6 +98,39 @@ function Login() {
         {err && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-800">{err}</p>}
         <button className="btn-primary w-full" disabled={busy}>{busy ? "Anmelden …" : "Anmelden"}</button>
       </form>
+    </main>
+  );
+}
+
+function NoAdmin({ email }: { email: string | null }) {
+  const [secret, setSecret] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function claim(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg("");
+    try {
+      await adminApi("/api/admin/claim", { method: "POST", body: { secret } });
+      await fbAuth().currentUser?.getIdToken(true); // neues Token mit Admin-Recht holen
+      location.reload();
+    } catch (err) {
+      setMsg(errMsg(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="mx-auto max-w-md px-4 py-16">
+      <div className="card space-y-4">
+        <p className="text-sm">Das Konto <strong>{email}</strong> hat noch keine Administratorrechte.</p>
+        <form onSubmit={claim} className="space-y-3">
+          <label className="block text-xs font-semibold uppercase text-slate-500">Einrichtungs-Geheimwort (aus Vercel: ADMIN_SETUP_SECRET)</label>
+          <input className="input" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} required />
+          {msg && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-800">{msg}</p>}
+          <button className="btn-primary w-full" disabled={busy}>{busy ? "Prüfe …" : "Mich zum Administrator machen"}</button>
+        </form>
+        <button className="btn-secondary w-full" onClick={() => signOut(fbAuth())}>Abmelden</button>
+      </div>
     </main>
   );
 }
