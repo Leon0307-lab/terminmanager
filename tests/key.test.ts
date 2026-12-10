@@ -23,3 +23,10 @@ test("ganze JSON-Zeile wird toleriert", () => {
   const line = `"private_key": "${privateKey.replace(/\n/g, "\\n")}",`;
   assert.doesNotThrow(() => createPrivateKey(normalizePrivateKey(line)));
 });
+test("nur Base64-Teil ohne BEGIN/END wird akzeptiert", () => {
+  const body = privateKey.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "");
+  assert.doesNotThrow(() => createPrivateKey(normalizePrivateKey(body)));
+});
+test("falscher Wert (z. B. E-Mail) wird mit klarer Meldung abgelehnt", () => {
+  assert.throws(() => normalizePrivateKey("firebase-adminsdk-fbsvc@terminverwaltung-59950.iam.gserviceaccount.com"), /kein Private Key/);
+});
