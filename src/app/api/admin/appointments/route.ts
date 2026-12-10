@@ -6,7 +6,7 @@ import { writeAudit } from "@/lib/server/audit";
 import { createAppointment, upsertPerson } from "@/lib/server/booking";
 import { adminDb } from "@/lib/server/firebase-admin";
 import { HttpError, badRequest, guard, json } from "@/lib/server/http";
-import { notifyAppointment } from "@/lib/server/mail";
+import { notifyAppointment, type MailResult } from "@/lib/server/mail";
 import { getAvailability, getCalendar } from "@/lib/server/settings";
 import type { Appointment, AppointmentType } from "@/lib/types";
 import { adminCreateSchema } from "@/lib/validation";
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     if (created.length === 0) throw new HttpError(409, failed[0]?.error ?? "Termin konnte nicht angelegt werden.", "CONFLICT");
 
     for (const a of created) await writeAudit(admin.email ?? admin.uid, "termin.erstellt", "appointment", a.id, { startMs: a.startMs, seriesId });
-    let mail = { sent: false as boolean, skipped: "nicht angefordert" as string | undefined };
+    let mail: MailResult = { sent: false, skipped: "nicht angefordert" };
     if (b.sendMail && b.email) mail = await notifyAppointment("confirmation", created[0], cal.slug);
     return json({ appointments: created, failed, mail }, 201);
   });
