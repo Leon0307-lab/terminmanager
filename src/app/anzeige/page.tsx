@@ -78,6 +78,11 @@ export default function AnzeigePage() {
       </section>
 
       {error && <p className="mx-8 rounded-lg bg-red-900 p-3 text-sm">{error}</p>}
+      {sound && (
+        <button className="fixed bottom-6 left-6 rounded-full bg-slate-800 px-4 py-2 text-sm text-slate-300" onClick={(e) => { e.stopPropagation(); unlockAudio(); }}>
+          🔔 Ton an – Testton
+        </button>
+      )}
       {!sound && (
         <button className="fixed bottom-6 right-6 rounded-full bg-amber-400 px-6 py-3 font-semibold text-slate-900 shadow-lg" onClick={() => setSound(unlockAudio())}>
           🔔 Ton aktivieren (einmal tippen)

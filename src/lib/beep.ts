@@ -1,33 +1,50 @@
 "use client";
-// Signalton per Web Audio (keine Datei nötig). Browser erlauben Ton erst nach einem Klick/Tippen.
-let ctx: AudioContext | null = null;
+// Signalton als erzeugte WAV-Datei über ein <audio>-Element: funktioniert zuverlässiger als reines Web Audio
+// (iPad/iPhone stummschalten Web Audio mit dem Stumm-Schalter, <audio> nicht). Ton erst nach einem Tippen erlaubt.
+let audio: HTMLAudioElement | null = null;
 
+function makeWavUrl(): string {
+  const rate = 22050;
+  const notes: [number, number][] = [[880, 0], [660, 0.35], [880, 1.0], [660, 1.35]]; // [Hz, Start s]
+  const total = 2.0;
+  const n = Math.floor(rate * total);
+  const pcm = new Int16Array(n);
+  for (const [f, at] of notes) {
+    const len = Math.floor(rate * 0.6);
+    for (let i = 0; i < len; i++) {
+      const idx = Math.floor(at * rate) + i;
+      if (idx >= n) break;
+      const t = i / rate;
+      const env = Math.min(1, t / 0.01) * Math.exp(-t * 5);
+      pcm[idx] += Math.round(Math.sin(2 * Math.PI * f * t) * env * 0.8 * 32767);
+    }
+  }
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const w = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, "data"); v.setUint32(40, n * 2, true);
+  pcm.forEach((s, i) => v.setInt16(44 + i * 2, s, true));
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+
+/** Im Klick-Handler aufrufen: schaltet den Ton frei und spielt gleich einen Testton. */
 export function unlockAudio(): boolean {
   try {
-    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    ctx = ctx ?? new AC();
-    void ctx.resume();
-    return ctx.state !== "closed";
+    audio = audio ?? new Audio(makeWavUrl());
+    audio.volume = 1;
+    audio.currentTime = 0;
+    void audio.play().catch(() => undefined);
+    return true;
   } catch {
     return false;
   }
 }
 
-/** Zweitöniger „Ding-Dong“, zweimal. */
 export function playChime(): void {
-  if (!ctx) return;
-  const t0 = ctx.currentTime + 0.02;
-  const notes: [number, number][] = [[880, 0], [660, 0.32], [880, 0.9], [660, 1.22]];
-  for (const [freq, at] of notes) {
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = "sine";
-    o.frequency.value = freq;
-    g.gain.setValueAtTime(0.0001, t0 + at);
-    g.gain.exponentialRampToValueAtTime(0.5, t0 + at + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 0.55);
-    o.connect(g).connect(ctx.destination);
-    o.start(t0 + at);
-    o.stop(t0 + at + 0.6);
-  }
+  if (!audio) return;
+  audio.currentTime = 0;
+  void audio.play().catch(() => undefined);
 }
