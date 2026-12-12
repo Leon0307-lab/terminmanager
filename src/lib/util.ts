@@ -1,4 +1,3 @@
-"use client";
 
 /** Verständliche Fehlermeldung aus beliebigen Fehlern (Firestore, Netzwerk, eigene). */
 export function errMsg(e: unknown): string {
