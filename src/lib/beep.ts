@@ -48,3 +48,34 @@ export function playChime(): void {
   audio.currentTime = 0;
   void audio.play().catch(() => undefined);
 }
+
+/** Sprachansage (Browser-Stimme, Deutsch). Wird mit dem ersten Tippen freigeschaltet. */
+export function unlockSpeech(): void {
+  try {
+    const u = new SpeechSynthesisUtterance(" ");
+    u.volume = 0;
+    window.speechSynthesis.speak(u);
+  } catch { /* nicht unterstützt */ }
+}
+
+/** „TM-7K4Q9X2M“ → „T M, 7, K, 4, Q, 9, X, 2, M“, damit jedes Zeichen einzeln gesprochen wird. */
+export function spellId(id: string): string {
+  return id.replace(/^TM-/, "TM").split("").join(", ");
+}
+
+export function speakCall(number: string, counter: string, times = 2): void {
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    synth.cancel();
+    const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith("de"));
+    const text = `Termin ${spellId(number)}${counter ? `, bitte zu ${counter}` : ""}.`;
+    for (let i = 0; i < times; i++) {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "de-DE";
+      if (voice) u.voice = voice;
+      u.rate = 0.85;
+      synth.speak(u);
+    }
+  } catch { /* nicht unterstützt */ }
+}

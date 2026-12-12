@@ -2,7 +2,7 @@
 // Öffentliche Aufrufanzeige für den Bildschirm im Wartebereich. Zeigt nur Termin-IDs und Schalter.
 import { collection, limit, onSnapshot, orderBy, query } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
-import { playChime, unlockAudio } from "@/lib/beep";
+import { playChime, speakCall, unlockAudio, unlockSpeech } from "@/lib/beep";
 import type { CallDoc } from "@/lib/db";
 import { fbDb } from "@/lib/firebase-client";
 import { asset } from "@/lib/util";
@@ -16,6 +16,10 @@ export default function AnzeigePage() {
   const first = useRef(true);
   const soundRef = useRef(false);
   soundRef.current = sound;
+  const [voice, setVoice] = useState(true);
+  const voiceRef = useRef(true);
+  voiceRef.current = voice;
+  useEffect(() => { try { setVoice(localStorage.getItem("voice") !== "0"); } catch { /* ignorieren */ } }, []);
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -34,7 +38,12 @@ export default function AnzeigePage() {
         if (first.current) first.current = false;
         else if (fresh) {
           setFlash((n) => n + 1);
-          if (soundRef.current) playChime();
+          if (soundRef.current) {
+            playChime();
+            const c = snap.docs[0]?.data() as { number?: string; counter?: string } | undefined;
+            // Ansage erst nach dem Signalton (ca. 2 Sekunden)
+            if (voiceRef.current && c?.number) setTimeout(() => speakCall(c.number!, c.counter ?? ""), 2200);
+          }
         }
       },
       (e) => setError(e.message),
@@ -43,7 +52,7 @@ export default function AnzeigePage() {
 
   const [current, ...older] = calls;
   return (
-    <main className="min-h-screen bg-slate-950 text-white" onClick={() => !sound && setSound(unlockAudio())}>
+    <main className="min-h-screen bg-slate-950 text-white" onClick={() => { if (!sound) { setSound(unlockAudio()); unlockSpeech(); } }}>
       <header className="flex items-center justify-between gap-4 px-8 py-5">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={asset("/logo.png")} alt="Logo" className="h-14 w-auto rounded-lg bg-white p-1" />
@@ -83,8 +92,13 @@ export default function AnzeigePage() {
           🔔 Ton an – Testton
         </button>
       )}
+      {sound && (
+        <button className="fixed bottom-6 left-48 rounded-full bg-slate-800 px-4 py-2 text-sm text-slate-300" onClick={(e) => { e.stopPropagation(); const v = !voice; setVoice(v); try { localStorage.setItem("voice", v ? "1" : "0"); } catch { /* ignorieren */ } if (v) speakCall("TM-7K4Q9X2M", "Schalter 1", 1); }}>
+          🗣️ Stimme: {voice ? "an" : "aus"}
+        </button>
+      )}
       {!sound && (
-        <button className="fixed bottom-6 right-6 rounded-full bg-amber-400 px-6 py-3 font-semibold text-slate-900 shadow-lg" onClick={() => setSound(unlockAudio())}>
+        <button className="fixed bottom-6 right-6 rounded-full bg-amber-400 px-6 py-3 font-semibold text-slate-900 shadow-lg" onClick={() => { setSound(unlockAudio()); unlockSpeech(); }}>
           🔔 Ton aktivieren (einmal tippen)
         </button>
       )}
