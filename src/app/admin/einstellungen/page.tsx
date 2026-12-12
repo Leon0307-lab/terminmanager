@@ -4,10 +4,13 @@ import { useEffect, useState } from "react";
 import { QrImage } from "@/components/Codes";
 import { useCalendars } from "@/components/data";
 import { Card, Field, PageTitle, useToast } from "@/components/ui";
-import { adminFile, errMsg } from "@/lib/api-client";
+import { appointmentsBetween, loadCalendars, posterPdf } from "@/lib/admin-docs";
+import { appBase, exportAll, releaseCancelledLocks, removeOrphanLocks } from "@/lib/db";
+import { buildIcs } from "@/lib/ics";
+import { downloadText, errMsg, openPdf } from "@/lib/util";
 import { fbDb } from "@/lib/firebase-client";
 import { useCollection, useDocument } from "@/lib/hooks";
-import { newSlug, newToken } from "@/lib/ids";
+import { newSlug } from "@/lib/ids";
 import { DEFAULT_AVAILABILITY } from "@/lib/slots";
 import { formatDateTimeDe } from "@/lib/time";
 import type { BusinessSettings } from "@/lib/types";
@@ -18,10 +21,10 @@ export default function EinstellungenPage() {
   const toast = useToast();
   const cals = useCalendars();
   const remote = useDocument<BusinessSettings>("settings/main");
-  const [b, setB] = useState<BusinessSettings>({ businessName: "", address: "", phone: "", email: "", website: "", icsToken: "" });
+  const [b, setB] = useState<BusinessSettings>({ businessName: "", address: "", phone: "", email: "", website: "" });
   useEffect(() => { if (remote.data) setB(remote.data); }, [remote.data]);
   const audit = useCollection<AuditRow>("auditLog", () => [orderBy("ts", "desc"), limit(40)]);
-  const origin = typeof location !== "undefined" ? location.origin : "";
+  
 
   async function saveBusiness() {
     try { await setDoc(doc(fbDb(), "settings", "main"), b); toast("Gespeichert."); } catch (e) { toast(errMsg(e), "error"); }
@@ -33,14 +36,36 @@ export default function EinstellungenPage() {
     } catch (e) { toast(errMsg(e), "error"); }
   }
   const patchCal = (id: string, p: object) => updateDoc(doc(fbDb(), "calendars", id), p).catch((e) => toast(errMsg(e), "error"));
-  const icsUrl = b.icsToken ? `${origin}/api/export/ics?k=${b.icsToken}` : "";
+  async function downloadIcs() {
+    try {
+      const now = Date.now();
+      const list = (await appointmentsBetween(now - 30 * 86400000, now + 400 * 86400000)).filter((x) => x.status !== "abgesagt");
+      const calendars = await loadCalendars();
+      downloadText(buildIcs(list, calendars, b.businessName || "Terminmanager", b.address), "termine.ics", "text/calendar");
+      toast(`${list.length} Termine exportiert.`);
+    } catch (e) { toast(errMsg(e), "error"); }
+  }
+  async function backup() {
+    try {
+      const data = await exportAll();
+      downloadText(JSON.stringify({ exportedAt: new Date().toISOString(), data }, null, 2), `terminmanager-backup-${new Date().toISOString().slice(0, 10)}.json`, "application/json");
+      toast("Backup heruntergeladen.");
+    } catch (e) { toast(errMsg(e), "error"); }
+  }
+  async function housekeeping() {
+    try {
+      const freed = await releaseCancelledLocks();
+      const orphans = await removeOrphanLocks();
+      toast(`Aufgeräumt: ${freed} Sperre(n) abgesagter Termine freigegeben, ${orphans} verwaiste Sperre(n) entfernt.`);
+    } catch (e) { toast(errMsg(e), "error"); }
+  }
 
   return (
     <>
       <PageTitle title="Einstellungen" />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="space-y-3">
-          <h2 className="font-semibold">Betrieb (erscheint auf Terminzetteln und in E-Mails)</h2>
+          <h2 className="font-semibold">Betrieb (erscheint auf Terminzetteln)</h2>
           <Field label="Name"><input className="input" value={b.businessName} onChange={(e) => setB({ ...b, businessName: e.target.value })} /></Field>
           <Field label="Adresse"><input className="input" value={b.address} onChange={(e) => setB({ ...b, address: e.target.value })} /></Field>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -52,23 +77,23 @@ export default function EinstellungenPage() {
         </Card>
 
         <Card className="space-y-3">
-          <h2 className="font-semibold">Kalenderexport (ICS-Abo)</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-300">Diesen geheimen Link in Google Kalender, Outlook oder Apple Kalender als Abo hinzufügen. Wer den Link kennt, sieht die Termine – bei Verdacht auf Weitergabe neuen Link erzeugen.</p>
-          <input className="input font-mono text-xs" readOnly value={icsUrl} onFocus={(e) => e.target.select()} />
-          <div className="flex flex-wrap gap-2">
-            <button className="btn-secondary" disabled={!icsUrl} onClick={() => navigator.clipboard.writeText(icsUrl).then(() => toast("Link kopiert."))}>Link kopieren</button>
-            <button className="btn-secondary" onClick={() => confirm("Neuen Link erzeugen? Der alte funktioniert dann nicht mehr.") && setDoc(doc(fbDb(), "settings", "main"), { ...b, icsToken: newToken(32) }, { merge: true })}>Neuen Link erzeugen</button>
-          </div>
+          <h2 className="font-semibold">Kalenderexport (ICS-Datei)</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300">Lädt alle Termine (ab 30 Tagen zurück bis 400 Tage voraus) als .ics-Datei. Diese lässt sich in Google Kalender, Outlook oder Apple Kalender importieren. Ein laufendes Abo ist ohne eigenen Server nicht möglich.</p>
+          <button className="btn-secondary" onClick={downloadIcs}>Termine als ICS herunterladen</button>
           <hr className="border-slate-200 dark:border-slate-800" />
           <h2 className="font-semibold">Datensicherung</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-300">Täglich um 02:00 UTC legt Vercel Cron automatisch ein Backup in Firestore ab (die letzten 14 bleiben). Das schützt vor versehentlichem Löschen, nicht vor dem Verlust des Projekts – deshalb zusätzlich regelmäßig:</p>
-          <button className="btn-secondary" onClick={() => adminFile("/api/admin/backup", { download: true, filename: "terminmanager-backup.json" }).catch((e) => toast(errMsg(e), "error"))}>Backup jetzt herunterladen (JSON)</button>
+          <p className="text-sm text-slate-600 dark:text-slate-300">Es gibt kein automatisches Backup (dafür bräuchte es einen Server). Bitte regelmäßig, z. B. wöchentlich, eine Sicherung herunterladen und sicher ablegen. Sie enthält personenbezogene Daten.</p>
+          <button className="btn-secondary" onClick={backup}>Backup jetzt herunterladen (JSON)</button>
+          <hr className="border-slate-200 dark:border-slate-800" />
+          <h2 className="font-semibold">Aufräumen</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300">Gibt Zeitfenster frei, die durch vom Kunden abgesagte Termine noch blockiert sind, und entfernt verwaiste Sperren. Läuft zusätzlich automatisch beim Öffnen des Adminbereichs.</p>
+          <button className="btn-secondary" onClick={housekeeping}>Jetzt aufräumen</button>
         </Card>
 
         <Card className="space-y-4 lg:col-span-2">
           <div className="flex items-center justify-between"><h2 className="font-semibold">Kalender und persönliche Buchungs-QR-Codes</h2><button className="btn-secondary" onClick={addCalendar}>+ Kalender</button></div>
           {cals.data.map((c) => {
-            const url = `${origin}/buchen?k=${c.slug}`;
+            const url = `${appBase()}/buchen/?k=${c.slug}`;
             return (
               <div key={c.id} className="flex flex-wrap items-start gap-4 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
                 <div className="grid min-w-[260px] flex-1 gap-3 sm:grid-cols-2">
@@ -82,7 +107,7 @@ export default function EinstellungenPage() {
                     <QrImage value={url} size={110} className="rounded border border-slate-200" />
                     <div className="space-y-2">
                       <p className="max-w-[220px] break-all text-xs text-slate-500">{url}</p>
-                      <button className="btn-secondary" onClick={() => adminFile(`/api/admin/booking-poster?calendarId=${c.id}`).catch((e) => toast(errMsg(e), "error"))}>Aushang (A4-PDF)</button>
+                      <button className="btn-secondary" onClick={() => openPdf(() => posterPdf(c), `Buchungs-QR-${c.name}.pdf`).catch((e) => toast(errMsg(e), "error"))}>Aushang (A4-PDF)</button>
                       <button className="btn-ghost block text-xs" onClick={() => confirm("Neuen Buchungs-Code erzeugen? Gedruckte QR-Codes werden ungültig.") && patchCal(c.id, { slug: newSlug() })}>Code erneuern</button>
                     </div>
                   </div>
@@ -90,7 +115,7 @@ export default function EinstellungenPage() {
               </div>
             );
           })}
-          <p className="text-xs text-slate-500">Mitarbeiter mit eigenen Kalendern: Jeder Kalender hat bereits <code>memberUids</code> und eigene Verfügbarkeit. Für Mitarbeiter-Logins müssen nur Rollen-Claims und Regeln ergänzt werden (siehe README).</p>
+          <p className="text-xs text-slate-500">Weitere Kalender (z. B. für Mitarbeiter) haben eigene Verfügbarkeit. Zusätzliche Admin-Logins werden in firestore.rules eingetragen (siehe README).</p>
         </Card>
 
         <Card className="lg:col-span-2">

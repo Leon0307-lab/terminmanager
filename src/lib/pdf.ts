@@ -38,7 +38,7 @@ async function setup(): Promise<{ doc: PDFDocument; fonts: Fonts; logo: Awaited<
     bold: await doc.embedFont(StandardFonts.HelveticaBold),
     mono: await doc.embedFont(StandardFonts.CourierBold),
   };
-  const logo = await doc.embedJpg(Buffer.from(LOGO_JPG_BASE64, "base64"));
+  const logo = await doc.embedJpg(Uint8Array.from(atob(LOGO_JPG_BASE64), (c) => c.charCodeAt(0)));
   return { doc, fonts, logo };
 }
 
@@ -156,8 +156,8 @@ function drawLogo(page: PDFPage, logo: Awaited<ReturnType<PDFDocument["embedJpg"
   return height;
 }
 
-export function appointmentUrl(ctx: PdfContext, a: Pick<Appointment, "id" | "cancelToken">): string {
-  return `${ctx.appUrl}/termin/${a.id}?t=${a.cancelToken}`;
+export function appointmentUrl(ctx: PdfContext, a: Pick<Appointment, "key">): string {
+  return `${ctx.appUrl}/termin/?k=${encodeURIComponent(a.key)}`;
 }
 
 function drawSlip(page: PDFPage, a: Appointment, ctx: PdfContext, f: Fonts, logo: Awaited<ReturnType<PDFDocument["embedJpg"]>>) {

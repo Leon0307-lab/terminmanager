@@ -2,21 +2,14 @@
 import { deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { useCalendars, useWaitlist } from "@/components/data";
 import { Empty, PageTitle, Spinner, useToast } from "@/components/ui";
-import { adminApi, errMsg } from "@/lib/api-client";
 import { fbDb } from "@/lib/firebase-client";
 import { formatDateDe, formatDateTimeDe } from "@/lib/time";
 
 export default function WartelistePage() {
-  const toast = useToast();
+  useToast();
   const wait = useWaitlist();
   const cals = useCalendars();
   const calName = (id: string) => cals.data.find((c) => c.id === id)?.name ?? "";
-  async function notify(id: string) {
-    try {
-      const r = await adminApi<{ mail: { sent: boolean; error?: string; skipped?: string } }>(`/api/admin/waitlist/${id}/notify`, { method: "POST" });
-      toast(r.mail.sent ? "Benachrichtigung gesendet." : `Nicht gesendet: ${r.mail.error ?? r.mail.skipped}`, r.mail.sent ? "ok" : "error");
-    } catch (e) { toast(errMsg(e), "error"); }
-  }
   if (wait.loading) return <Spinner />;
   return (
     <>
@@ -32,7 +25,8 @@ export default function WartelistePage() {
                 {w.note && <p className="text-sm italic">{w.note}</p>}
                 <p className="text-xs text-slate-400">Eingetragen {formatDateTimeDe(w.createdAt)}</p>
               </div>
-              <button className="btn-primary" onClick={() => notify(w.id)}>Platz frei – benachrichtigen</button>
+              {w.phone && <a className="btn-primary" href={`tel:${w.phone.replace(/[^+\d]/g, "")}`}>Anrufen</a>}
+              {w.email && <a className="btn-secondary" href={`mailto:${w.email}?subject=${encodeURIComponent("Ihr Wunschtermin")}`}>E-Mail schreiben</a>}
               <button className="btn-secondary" onClick={() => updateDoc(doc(fbDb(), "waitlist", w.id), { status: "erledigt" })}>Erledigt</button>
               <button className="btn-ghost text-red-700" onClick={() => confirm("Eintrag löschen?") && deleteDoc(doc(fbDb(), "waitlist", w.id))}>Löschen</button>
             </div>

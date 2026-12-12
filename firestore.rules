@@ -1,59 +1,165 @@
 rules_version = '2';
+// Terminmanager – Sicherheitsregeln (ohne eigenen Server).
+// WICHTIG: Diese Regeln ersetzen die Server-Logik. Nach jeder Änderung in der Firebase-Konsole
+// unter Firestore → Regeln einfügen und „Veröffentlichen“ klicken.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Administratoren haben das Custom Claim admin=true (siehe scripts/set-admin.mjs).
+    // ---- Administrator -------------------------------------------------------------
+    // Nur Konten mit BESTÄTIGTER E-Mail-Adresse aus dieser Liste (Google-Anmeldung ist immer bestätigt).
+    // Weitere Admins/Mitarbeiter: Adresse in die Liste eintragen und Regeln neu veröffentlichen.
     function isAdmin() {
-      return request.auth != null && request.auth.token.admin == true;
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['avdijaleon06@gmail.com'];
     }
 
-    // Öffentliche Besucher greifen NIE direkt auf Firestore zu. Buchungen laufen über die
-    // Server-API (Admin SDK), die Regeln prüft und den Doppelbuchungsschutz per Transaktion erzwingt.
+    function nowMs() { return request.time.toMillis(); }
 
-    // Termine und Slot-Sperren: Admin darf lesen, geschrieben wird ausschließlich serverseitig.
-    match /appointments/{id} {
-      allow read: if isAdmin();
-      allow write: if false;
-    }
-    match /slotLocks/{id} {
-      allow read, write: if false;
-    }
-    match /auditLog/{id} {
-      allow read: if isAdmin();
-      allow write: if false;
-    }
-
-    // Stammdaten: Admin liest und pflegt.
+    // ---- Stammdaten, öffentlich lesbar (nur, was Kunden zum Buchen brauchen) -----------
     match /calendars/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || resource.data.bookable == true;
+      allow write: if isAdmin();
     }
     match /appointmentTypes/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || (resource.data.active == true && resource.data.publicBookable == true);
+      allow write: if isAdmin();
     }
-    match /persons/{id} {
-      allow read, write: if isAdmin();
-    }
+    // Öffnungszeiten, Urlaube, Sperren. Achtung: Gründe von Sperren sind öffentlich lesbar!
     match /availability/{id} {
-      allow read, write: if isAdmin();
+      allow read: if true;
+      allow write: if isAdmin();
     }
-    match /emailTemplates/{id} {
-      allow read, write: if isAdmin();
-    }
+    // Firmendaten für Terminzettel (keine Geheimnisse).
     match /settings/{id} {
-      allow read, write: if isAdmin();
+      allow read: if id == 'main' || isAdmin();
+      allow write: if isAdmin();
     }
+
+    // ---- Doppelbuchungsschutz: eine Sperre je Kalender und 15-Minuten-Abschnitt ----------
+    // Dokument-ID: <kalenderId>_<abschnittsnummer>, Abschnittsnummer = startMs / 900000.
+    // Öffentlich dürfen Sperren nur NEU angelegt werden (nie geändert oder gelöscht).
+    match /slotLocks/{lockId} {
+      allow read: if true;
+      allow create: if isAdmin() || (
+        request.resource.data.keys().hasOnly(['calendarId', 'u'])
+        && request.resource.data.calendarId is string
+        && request.resource.data.u is int
+        && lockId == request.resource.data.calendarId + '_' + string(request.resource.data.u)
+        && request.resource.data.u * 900000 > nowMs() - 900000
+        && request.resource.data.u * 900000 < nowMs() + 1000 * 86400000
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- Termine -------------------------------------------------------------------------
+    // Die Dokument-ID ist ein zufälliger, geheimer Schlüssel (steckt nur im QR-Code/Link des Kunden).
+    // Wer den Schlüssel kennt, darf genau diesen Termin lesen und absagen. Auflisten darf nur der Admin.
+    match /appointments/{key} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin() || publicCreateOk(key, request.resource.data);
+      allow update: if isAdmin() || customerCancelOk();
+      allow delete: if isAdmin();
+    }
+
+    function customerCancelOk() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status == 'abgesagt'
+        && resource.data.status in ['gebucht', 'bestaetigt']
+        && resource.data.startMs > nowMs()
+        && request.resource.data.updatedAt is int;
+    }
+
+    function textOk(v, maxLen) {
+      return v is string && v.size() <= maxLen;
+    }
+
+    function publicCreateOk(key, d) {
+      return key.size() == 32
+        && d.keys().hasOnly(['key', 'id', 'calendarId', 'typeId', 'typeName', 'title', 'startMs', 'endMs', 'lockEndMs', 'durationMin', 'status',
+                             'firstName', 'lastName', 'phone', 'email', 'reason', 'notes', 'personId', 'source', 'seriesId', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['key', 'id', 'calendarId', 'typeId', 'typeName', 'title', 'startMs', 'endMs', 'lockEndMs', 'durationMin', 'status',
+                            'firstName', 'lastName', 'phone', 'email', 'reason', 'notes', 'personId', 'source', 'seriesId', 'createdAt', 'updatedAt'])
+        && d.key == key
+        && d.id is string && d.id.matches('^TM-[A-HJKMNP-Z2-9]{8}$')
+        && d.status == 'gebucht' && d.source == 'public'
+        && d.title == '' && d.notes == '' && d.personId == null && d.seriesId == null
+        && textOk(d.firstName, 80) && d.firstName.size() > 0
+        && textOk(d.lastName, 80) && d.lastName.size() > 0
+        && textOk(d.phone, 40) && d.phone.size() > 0
+        && textOk(d.email, 200) && d.email.matches('.+@.+')
+        && textOk(d.reason, 1000)
+        && d.startMs is int && d.startMs % 900000 == 0 && d.startMs > nowMs() && d.startMs < nowMs() + 1000 * 86400000
+        && d.durationMin is int && d.durationMin >= 15 && d.durationMin <= 60 && d.durationMin % 15 == 0
+        && d.endMs == d.startMs + d.durationMin * 60000
+        && d.lockEndMs == d.endMs
+        && d.createdAt is int && d.updatedAt is int
+        && typeAllowed(d)
+        && locksTaken(d);
+    }
+
+    // Terminart muss aktiv und öffentlich buchbar sein, zum Kalender passen und die gleiche Dauer haben.
+    // Der Kalender muss öffentlich buchbar sein. (2 Datenbankzugriffe)
+    function typeAllowed(d) {
+      let t = get(/databases/$(database)/documents/appointmentTypes/$(d.typeId)).data;
+      let c = get(/databases/$(database)/documents/calendars/$(d.calendarId)).data;
+      return d.typeId is string
+        && t.active == true && t.publicBookable == true
+        && t.durationMin == d.durationMin
+        && t.name == d.typeName
+        && (t.calendarId == null || t.calendarId == d.calendarId)
+        && c.bookable == true;
+    }
+
+    // Jeder belegte 15-Minuten-Abschnitt muss in DIESER Schreibaktion neu gesperrt werden:
+    // vorher nicht vorhanden (exists) und danach vorhanden (existsAfter). So lässt sich kein bereits
+    // belegter Zeitraum überbuchen. (höchstens 4 Abschnitte = 8 Zugriffe, zusammen 10)
+    function locksTaken(d) {
+      let n = d.durationMin / 15;
+      let u0 = math.floor(d.startMs / 900000);
+      return lockFresh(d.calendarId, u0, 0, n)
+        && lockFresh(d.calendarId, u0, 1, n)
+        && lockFresh(d.calendarId, u0, 2, n)
+        && lockFresh(d.calendarId, u0, 3, n);
+    }
+
+    function lockFresh(calendarId, u0, k, n) {
+      return k >= n || (
+        !exists(/databases/$(database)/documents/slotLocks/$(calendarId + '_' + string(u0 + k)))
+        && existsAfter(/databases/$(database)/documents/slotLocks/$(calendarId + '_' + string(u0 + k)))
+      );
+    }
+
+    // ---- Warteliste: Kunden dürfen sich eintragen, nur der Admin liest/ändert ----------------
     match /waitlist/{id} {
+      allow create: if isAdmin() || (
+        request.resource.data.keys().hasOnly(['calendarId', 'typeId', 'typeName', 'firstName', 'lastName', 'phone', 'email', 'preferredDate', 'note', 'status', 'createdAt'])
+        && request.resource.data.status == 'offen'
+        && textOk(request.resource.data.firstName, 80) && request.resource.data.firstName.size() > 0
+        && textOk(request.resource.data.lastName, 80) && request.resource.data.lastName.size() > 0
+        && textOk(request.resource.data.phone, 40)
+        && textOk(request.resource.data.email, 200)
+        && textOk(request.resource.data.note, 1000)
+        && textOk(request.resource.data.typeName, 120)
+        && textOk(request.resource.data.preferredDate, 10)
+        && textOk(request.resource.data.calendarId, 64)
+        && request.resource.data.createdAt is int
+      );
       allow read, update, delete: if isAdmin();
-      allow create: if false; // Einträge entstehen über /api/waitlist
     }
 
-    // Backups schreibt nur der Server (Admin SDK), Clients haben keinen Zugriff.
-    match /backups/{document=**} {
-      allow read, write: if false;
+    // ---- Aufrufsystem: Anzeige-Seite liest öffentlich (nur Termin-ID + Schalter), Admin schreibt ----
+    match /calls/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    // ---- Nur Admin ------------------------------------------------------------------------
+    match /persons/{id} { allow read, write: if isAdmin(); }
+    match /auditLog/{id} { allow read, write: if isAdmin(); }
+
+    // Alles andere ist gesperrt.
+    match /{document=**} { allow read, write: if false; }
   }
 }

@@ -3,7 +3,7 @@ import { addDoc, collection, deleteDoc, doc, setDoc, updateDoc } from "firebase/
 import { useEffect, useState } from "react";
 import { useCalendars, useTypes } from "@/components/data";
 import { Card, Field, PageTitle, Spinner, useToast } from "@/components/ui";
-import { errMsg } from "@/lib/api-client";
+import { errMsg } from "@/lib/util";
 import { fbDb } from "@/lib/firebase-client";
 import { useDocument } from "@/lib/hooks";
 import { DEFAULT_AVAILABILITY } from "@/lib/slots";
@@ -23,7 +23,7 @@ export default function VerfuegbarkeitPage() {
 
   async function save() {
     try {
-      const clean: AvailabilityConfig = { ...cfg, stepMinutes: Math.max(5, Math.round(cfg.stepMinutes / 5) * 5), bufferMinutes: Math.max(0, Math.round(cfg.bufferMinutes / 5) * 5) };
+      const clean: AvailabilityConfig = { ...cfg, stepMinutes: Math.max(15, Math.round(cfg.stepMinutes / 15) * 15), bufferMinutes: 0 };
       for (const [d, ranges] of Object.entries(clean.weekly)) for (const r of ranges) if (r.from >= r.to) throw new Error(`${weekdayLong(Number(d))}: Ende muss nach Beginn liegen.`);
       await setDoc(doc(fbDb(), "availability", calId), clean);
       toast("Verfügbarkeit gespeichert.");
@@ -67,8 +67,7 @@ export default function VerfuegbarkeitPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Mindestvorlaufzeit (Minuten)" hint="Wie kurzfristig darf gebucht werden?"><input className="input" type="number" min={0} value={cfg.minLeadMinutes} onChange={(e) => setCfg({ ...cfg, minLeadMinutes: Number(e.target.value) })} /></Field>
               <Field label="Max. Vorausbuchung (Tage)"><input className="input" type="number" min={1} max={730} value={cfg.maxAdvanceDays} onChange={(e) => setCfg({ ...cfg, maxAdvanceDays: Number(e.target.value) })} /></Field>
-              <Field label="Raster der Startzeiten (Min.)"><input className="input" type="number" min={5} step={5} value={cfg.stepMinutes} onChange={(e) => setCfg({ ...cfg, stepMinutes: Number(e.target.value) })} /></Field>
-              <Field label="Puffer nach Terminen (Min.)"><input className="input" type="number" min={0} step={5} value={cfg.bufferMinutes} onChange={(e) => setCfg({ ...cfg, bufferMinutes: Number(e.target.value) })} /></Field>
+              <Field label="Raster der Startzeiten (Min., Vielfaches von 15)"><input className="input" type="number" min={15} step={15} value={cfg.stepMinutes} onChange={(e) => setCfg({ ...cfg, stepMinutes: Number(e.target.value) })} /></Field>
             </div>
             <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.useHolidays} onChange={(e) => setCfg({ ...cfg, useHolidays: e.target.checked })} /> Gesetzliche Feiertage (NRW) automatisch sperren</label>
             <p className="mt-2 text-xs text-slate-500">Änderungen am Puffer gelten für neue Buchungen; bestehende Termine behalten ihren bisherigen Puffer.</p>
@@ -127,7 +126,7 @@ function TypesCard({ calendarId }: { calendarId: string }) {
         {types.data.map((t) => (
           <div key={t.id} className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 p-2 dark:border-slate-800">
             <Field label="Name"><input className="input" defaultValue={t.name} onBlur={(e) => e.target.value !== t.name && patch(t.id, { name: e.target.value })} /></Field>
-            <Field label="Dauer (Min.)"><input className="input !w-24" type="number" min={5} step={5} defaultValue={t.durationMin} onBlur={(e) => patch(t.id, { durationMin: Math.max(5, Math.round(Number(e.target.value) / 5) * 5) })} /></Field>
+            <Field label="Dauer (Min., 15er-Schritte, online max. 60)"><input className="input !w-24" type="number" min={15} max={60} step={15} defaultValue={t.durationMin} onBlur={(e) => patch(t.id, { durationMin: Math.min(60, Math.max(15, Math.round(Number(e.target.value) / 15) * 15)) })} /></Field>
             <Field label="Beschreibung"><input className="input" defaultValue={t.description} onBlur={(e) => patch(t.id, { description: e.target.value })} /></Field>
             <Field label="Farbe"><input type="color" className="h-10 w-12 rounded border" defaultValue={t.color} onBlur={(e) => patch(t.id, { color: e.target.value })} /></Field>
             <label className="flex items-center gap-1 pb-2 text-sm"><input type="checkbox" checked={t.active} onChange={(e) => patch(t.id, { active: e.target.checked })} />aktiv</label>

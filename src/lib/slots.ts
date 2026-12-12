@@ -7,7 +7,8 @@ export interface Interval {
   endMs: number;
 }
 
-export const LOCK_UNIT_MS = 5 * 60 * 1000;
+/** Raster der Terminsperren: 15 Minuten. Start und Dauer jedes Termins sind Vielfache davon. */
+export const LOCK_UNIT_MS = 15 * 60 * 1000;
 
 export const DEFAULT_AVAILABILITY: AvailabilityConfig = {
   timezone: "Europe/Berlin",
@@ -71,7 +72,7 @@ export function windowsForDate(cfg: AvailabilityConfig, date: string): Interval[
   return windows.sort((a, b) => a.startMs - b.startMs);
 }
 
-/** Aufrunden auf das 5-Minuten-Raster (Schlosseinheit). */
+/** Aufrunden auf das 15-Minuten-Raster (Sperreinheit). */
 export function ceilToUnit(ms: number): number {
   return Math.ceil(ms / LOCK_UNIT_MS) * LOCK_UNIT_MS;
 }

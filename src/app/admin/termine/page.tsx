@@ -5,7 +5,8 @@ import { Suspense } from "react";
 import { AppointmentModal, nameOf } from "@/components/AppointmentModal";
 import { useAppointmentsRange, useCalendars, usePersons, useTypes } from "@/components/data";
 import { Empty, PageTitle, Spinner, StatusBadge, useToast } from "@/components/ui";
-import { adminFile, errMsg } from "@/lib/api-client";
+import { slipsPdf } from "@/lib/admin-docs";
+import { errMsg, openPdf } from "@/lib/util";
 import { addDays, formatDateDe, todayStr, utcMsToZoned, zonedToUtcMs } from "@/lib/time";
 import { STATUS_LABEL, STATUS_LIST, type Appointment } from "@/lib/types";
 
@@ -15,7 +16,7 @@ export default function TerminePage() {
 
 function Inner() {
   const toast = useToast();
-  const initialId = useSearchParams().get("id") ?? "";
+  const initialId = useSearchParams().get("q") ?? "";
   const [from, setFrom] = useState(addDays(todayStr(), -30));
   const [to, setTo] = useState(addDays(todayStr(), 90));
   const [q, setQ] = useState(initialId);
@@ -38,7 +39,7 @@ function Inner() {
   }, [appts.data, q, status, calId]);
 
   async function slips() {
-    try { await adminFile(`/api/admin/slips?from=${from}&to=${to}${calId ? `&calendarId=${calId}` : ""}`); } catch (e) { toast(errMsg(e), "error"); }
+    try { await openPdf(() => slipsPdf(from, to, calId || undefined), `Terminzettel-${from}_${to}.pdf`); } catch (e) { toast(errMsg(e), "error"); }
   }
 
   return (

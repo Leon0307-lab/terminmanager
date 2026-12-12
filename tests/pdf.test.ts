@@ -12,7 +12,7 @@ async function save(name: string, bytes: Uint8Array) {
 }
 
 const ctx = {
-  business: { businessName: "Avdija IT & Digitalservice", address: "Am Brinkhof 2, 33813 Oerlinghausen", phone: "0172 7853555", email: "kontakt@example.de", website: "", icsToken: "" },
+  business: { businessName: "Avdija IT & Digitalservice", address: "Am Brinkhof 2, 33813 Oerlinghausen", phone: "0172 7853555", email: "kontakt@example.de", website: "" },
   appUrl: "https://termine.example.de",
   tz: "Europe/Berlin",
   calendars: { c1: { id: "c1", name: "Beruflich", kind: "beruflich" as const, color: "#1656f0", bookable: true, slug: "abc", ownerUid: null, memberUids: [], createdAt: 0 } },
@@ -24,7 +24,7 @@ function appt(n: number, over: Partial<Appointment> = {}): Appointment {
     id: `TM-7K4Q9X2${"MNPQRST"[n % 7]}`, calendarId: "c1", typeId: "t1", typeName: "Beratung", title: "", startMs, endMs: startMs + 30 * 60000,
     lockEndMs: startMs + 30 * 60000, durationMin: 30, status: "bestaetigt", firstName: "Müller-Lüdenscheidt", lastName: "Özdemir", phone: "+49 172 7853555",
     email: "max.mustermann@example.de", reason: "Ich brauche Hilfe bei der Einrichtung meines Netzwerks, WLAN und Drucker. Außerdem Fragen zu Backups – Danke! 日本語", notes: "intern",
-    personId: null, source: "public", seriesId: null, cancelToken: "tok123", createdAt: Date.now(), updatedAt: Date.now(), ...over,
+    personId: null, source: "public", seriesId: null, key: "k".repeat(32), createdAt: Date.now(), updatedAt: Date.now(), ...over,
   };
 }
 

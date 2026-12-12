@@ -10,4 +10,5 @@ export const useWaitlist = () => useCollection<WaitlistEntry>("waitlist", () => 
 
 /** Termine im Zeitraum [fromMs, toMs) in Echtzeit. */
 export const useAppointmentsRange = (fromMs: number, toMs: number) =>
-  useCollection<Appointment>("appointments", () => [where("startMs", ">=", fromMs), where("startMs", "<", toMs), orderBy("startMs")], [fromMs, toMs]);
+  // Dokument-ID = geheimer Schlüssel ("key"); das Feld "id" bleibt die lesbare Termin-ID
+  useCollection<Appointment & { id: string }>("appointments", () => [where("startMs", ">=", fromMs), where("startMs", "<", toMs), orderBy("startMs")], [fromMs, toMs], true, "key");

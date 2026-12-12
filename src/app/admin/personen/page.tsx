@@ -3,7 +3,8 @@ import { addDoc, collection, deleteDoc, doc, updateDoc } from "firebase/firestor
 import { useMemo, useState } from "react";
 import { useAppointmentsRange, usePersons } from "@/components/data";
 import { Empty, Field, Modal, PageTitle, Spinner, useToast } from "@/components/ui";
-import { errMsg } from "@/lib/api-client";
+import { errMsg } from "@/lib/util";
+import { upsertPerson } from "@/lib/db";
 import { fbDb } from "@/lib/firebase-client";
 import { formatDateDe, utcMsToZoned } from "@/lib/time";
 import type { Person } from "@/lib/types";
@@ -35,6 +36,20 @@ export default function PersonenPage() {
       setEdit(null);
     } catch (e) { toast(errMsg(e), "error"); } finally { setBusy(false); }
   }
+  async function importFromAppointments() {
+    try {
+      let n = 0;
+      const seen = new Set(persons.data.map((p) => p.email.toLowerCase()));
+      for (const a of all.data) {
+        const email = a.email.trim().toLowerCase();
+        if (!email || seen.has(email) || (!a.firstName && !a.lastName)) continue;
+        seen.add(email);
+        await upsertPerson({ firstName: a.firstName, lastName: a.lastName, phone: a.phone, email });
+        n++;
+      }
+      toast(n ? `${n} Person(en) übernommen.` : "Keine neuen Personen gefunden.");
+    } catch (e) { toast(errMsg(e), "error"); }
+  }
   async function remove() {
     if (!edit?.id || !confirm("Person löschen? Bestehende Termine bleiben erhalten.")) return;
     await deleteDoc(doc(fbDb(), "persons", edit.id));
@@ -43,9 +58,9 @@ export default function PersonenPage() {
   if (persons.loading) return <Spinner />;
   return (
     <>
-      <PageTitle title="Personen"><button className="btn-primary" onClick={() => setEdit({ ...blank })}>+ Neue Person</button></PageTitle>
+      <PageTitle title="Personen"><button className="btn-secondary" onClick={importFromAppointments}>Aus Terminen übernehmen</button><button className="btn-primary" onClick={() => setEdit({ ...blank })}>+ Neue Person</button></PageTitle>
       <input className="input mb-4 max-w-md" placeholder="Suchen …" value={q} onChange={(e) => setQ(e.target.value)} />
-      {list.length === 0 ? <Empty>Noch keine Personen. Sie werden bei Buchungen automatisch angelegt.</Empty> : (
+      {list.length === 0 ? <Empty>Noch keine Personen. Über „Aus Terminen übernehmen“ werden Personen aus vorhandenen Terminen angelegt.</Empty> : (
         <div className="card overflow-x-auto !p-0">
           <table className="w-full min-w-[560px]">
             <thead className="border-b border-slate-200 dark:border-slate-800"><tr><th className="table-th">Name</th><th className="table-th">Telefon</th><th className="table-th">E-Mail</th><th className="table-th">Termine</th></tr></thead>

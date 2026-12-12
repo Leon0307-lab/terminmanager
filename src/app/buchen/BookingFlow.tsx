@@ -1,30 +1,29 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { addDoc, collection } from "firebase/firestore";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { BarcodeSvg, QrImage } from "@/components/Codes";
 import { Field, Spinner, cx } from "@/components/ui";
-import { errMsg, publicApi } from "@/lib/api-client";
+import {
+  ConflictError, appBase, createAppointment, getAvailability, getBusiness, getCalendarBySlug, getPublicTypes, slotsFor,
+} from "@/lib/db";
+import { fbDb } from "@/lib/firebase-client";
+import { buildSlipPdf } from "@/lib/pdf";
 import { addDays, addMonths, formatDateLongDe, formatDateTimeDe, monthName, startOfMonth, todayStr, utcMsToZoned, weekdayOf } from "@/lib/time";
+import type { Appointment, AppointmentType, BusinessSettings, CalendarDoc } from "@/lib/types";
+import { asset, errMsg, openPdf } from "@/lib/util";
 
 interface Config {
-  calendar: { name: string };
-  business: { name: string; address: string; phone: string };
-  types: { id: string; name: string; durationMin: number; description: string; color: string }[];
+  calendar: CalendarDoc;
+  business: BusinessSettings;
+  types: AppointmentType[];
   maxAdvanceDays: number;
   timezone: string;
 }
 interface Slot {
   startMs: number;
   time: string;
-}
-interface Booked {
-  id: string;
-  token: string;
-  startMs: number;
-  endMs: number;
-  typeName: string;
-  mail: { sent: boolean };
 }
 
 const EMPTY = { firstName: "", lastName: "", phone: "", email: "", reason: "", consent: false, website: "" };
@@ -41,31 +40,37 @@ export function BookingFlow() {
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [booked, setBooked] = useState<Booked | null>(null);
+  const [booked, setBooked] = useState<Appointment | null>(null);
   const [waitlistDone, setWaitlistDone] = useState(false);
 
   useEffect(() => {
     if (!k) return setLoadError("Es fehlt der persönliche Buchungslink. Bitte scannen Sie den QR-Code erneut.");
-    publicApi<Config>(`/api/public/config?k=${encodeURIComponent(k)}`).then(setConfig, (e) => setLoadError(errMsg(e)));
+    (async () => {
+      const calendar = await getCalendarBySlug(k);
+      if (!calendar) throw new Error("Dieser Buchungslink ist ungültig oder die Online-Buchung ist deaktiviert.");
+      const [business, types, cfg] = await Promise.all([getBusiness(), getPublicTypes(calendar.id), getAvailability(calendar.id)]);
+      setConfig({ calendar, business, types, maxAdvanceDays: cfg.maxAdvanceDays, timezone: cfg.timezone });
+    })().catch((e) => setLoadError(errMsg(e)));
   }, [k]);
 
   const type = config?.types.find((t) => t.id === typeId) ?? null;
 
   const loadSlots = useCallback(async () => {
-    if (!typeId || !date) return;
+    if (!typeId || !date || !config || !type) return;
     setSlotsLoading(true);
     setSlot(null);
     setSlots(null);
     try {
-      const r = await publicApi<{ slots: Slot[] }>(`/api/slots?k=${encodeURIComponent(k)}&typeId=${encodeURIComponent(typeId)}&date=${date}`);
-      setSlots(r.slots);
+      const r = await slotsFor(config.calendar, date, type.durationMin);
+      setSlots(r.map((x) => ({ startMs: x.startMs, time: x.time })));
     } catch (e) {
       setError(errMsg(e));
       setSlots([]);
     } finally {
       setSlotsLoading(false);
     }
-  }, [k, typeId, date]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, typeId, date]);
 
   useEffect(() => {
     void loadSlots();
@@ -73,17 +78,23 @@ export function BookingFlow() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!slot) return;
+    if (!slot || !type || !config) return;
     setBusy(true);
     setError("");
     try {
-      const r = await publicApi<Booked>("/api/book", { method: "POST", body: { k, typeId, startMs: slot.startMs, ...form } });
+      if (form.website) throw new Error("Anfrage abgelehnt."); // Honeypot
+      if (!form.consent) throw new Error("Bitte stimme der Datenverarbeitung zu.");
+      const r = await createAppointment({
+        calendarId: config.calendar.id, typeId: type.id, typeName: type.name, startMs: slot.startMs, durationMin: type.durationMin,
+        status: "gebucht", firstName: form.firstName.trim(), lastName: form.lastName.trim(), phone: form.phone.trim(),
+        email: form.email.trim().toLowerCase(), reason: form.reason.trim(), source: "public",
+      });
       setBooked(r);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setError(errMsg(err));
       // Bei Konflikt Zeiten neu laden, damit die Auswahl aktuell ist
-      void loadSlots();
+      if (err instanceof ConflictError) void loadSlots();
     } finally {
       setBusy(false);
     }
@@ -93,7 +104,12 @@ export function BookingFlow() {
     setBusy(true);
     setError("");
     try {
-      await publicApi("/api/waitlist", { method: "POST", body: { k, typeId, preferredDate: date, ...form } });
+      if (form.website) return setWaitlistDone(true); // Honeypot: stillschweigend verwerfen
+      if (!type || !config) return;
+      await addDoc(collection(fbDb(), "waitlist"), {
+        calendarId: config.calendar.id, typeId: type.id, typeName: type.name, firstName: form.firstName.trim(), lastName: form.lastName.trim(),
+        phone: form.phone.trim(), email: form.email.trim().toLowerCase(), preferredDate: date, note: form.reason.trim(), status: "offen", createdAt: Date.now(),
+      });
       setWaitlistDone(true);
     } catch (err) {
       setError(errMsg(err));
@@ -105,9 +121,9 @@ export function BookingFlow() {
   const header = (
     <header className="mb-6 flex items-center justify-between gap-4">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logo.png" alt={config?.business.name ?? "Logo"} className="h-16 w-auto rounded-lg bg-white" />
+      <img src={asset("/logo.png")} alt={config?.business.businessName ?? "Logo"} className="h-16 w-auto rounded-lg bg-white" />
       <div className="text-right text-xs text-slate-500">
-        <p className="font-semibold text-slate-700 dark:text-slate-200">{config?.business.name}</p>
+        <p className="font-semibold text-slate-700 dark:text-slate-200">{config?.business.businessName}</p>
         <p>{config?.business.address}</p>
       </div>
     </header>
@@ -123,7 +139,7 @@ export function BookingFlow() {
   if (!config) return <Spinner />;
 
   if (booked) {
-    const link = `${location.origin}/termin/${booked.id}?t=${booked.token}`;
+    const link = `${appBase()}/termin/?k=${encodeURIComponent(booked.key)}`;
     const z = utcMsToZoned(booked.startMs, config.timezone);
     return (
       <main className="mx-auto max-w-2xl px-4 py-8">
@@ -146,15 +162,18 @@ export function BookingFlow() {
             </div>
           </div>
           <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">
-            {booked.mail.sent
-              ? "Wir haben Ihnen die Bestätigung mit Terminzettel (PDF) per E-Mail geschickt."
-              : "Die Bestätigungs-E-Mail konnte nicht gesendet werden. Bitte laden Sie den Terminzettel hier herunter."}
+            Bitte speichern Sie den Terminzettel (PDF) oder machen Sie einen Screenshot dieser Seite. Mit dem QR-Code kommen Sie jederzeit wieder zu Ihrem Termin.
           </p>
           <div className="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
-            <a className="btn-primary" href={`/api/public/appointments/${booked.id}/pdf?t=${booked.token}`} target="_blank" rel="noopener noreferrer">
+            <button
+              className="btn-primary"
+              onClick={() =>
+                openPdf(() => buildSlipPdf([booked], { business: config.business, appUrl: appBase(), tz: config.timezone, calendars: { [config.calendar.id]: config.calendar } }), `Terminzettel-${booked.id}.pdf`).catch((e) => setError(errMsg(e)))
+              }
+            >
               Terminzettel (PDF) öffnen
-            </a>
-            <Link className="btn-secondary" href={`/termin/${booked.id}?t=${booked.token}`}>Termin ansehen / absagen</Link>
+            </button>
+            <Link className="btn-secondary" href={`/termin/?k=${encodeURIComponent(booked.key)}`}>Termin ansehen / absagen</Link>
           </div>
         </div>
       </main>
@@ -246,7 +265,7 @@ export function BookingFlow() {
           </div>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" required className="mt-1 h-4 w-4" checked={form.consent} onChange={(e) => setForm({ ...form, consent: e.target.checked })} />
-            <span>Ich stimme der Verarbeitung meiner Angaben zur Terminvergabe zu. Details in der <Link href="/datenschutz" className="text-brand-600 underline" target="_blank">Datenschutzerklärung</Link>.</span>
+            <span>Ich stimme der Verarbeitung meiner Angaben zur Terminvergabe zu. Details in der <Link href="/datenschutz/" className="text-brand-600 underline" target="_blank">Datenschutzerklärung</Link>.</span>
           </label>
           {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
           {slot ? (
@@ -262,8 +281,8 @@ export function BookingFlow() {
       )}
       {error && !(type && date && slots) && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       <footer className="mt-8 flex justify-center gap-4 text-xs text-slate-500">
-        <Link href="/impressum" className="hover:underline">Impressum</Link>
-        <Link href="/datenschutz" className="hover:underline">Datenschutz</Link>
+        <Link href="/impressum/" className="hover:underline">Impressum</Link>
+        <Link href="/datenschutz/" className="hover:underline">Datenschutz</Link>
       </footer>
     </main>
   );

@@ -1,4 +1,4 @@
-// Gemeinsame Typen für Server und Client.
+// Gemeinsame Typen.
 
 export type AppointmentStatus = "gebucht" | "bestaetigt" | "erschienen" | "abgeschlossen" | "abgesagt";
 
@@ -69,7 +69,9 @@ export interface AvailabilityConfig {
 }
 
 export interface Appointment {
-  id: string; // Termin-ID (TM-XXXXXXXX), zugleich Dokument-ID
+  /** Dokument-ID in Firestore: langer, geheimer Schlüssel (steckt im QR-Code-Link). */
+  key: string;
+  id: string; // Termin-ID zum Anzeigen/Scannen (TM-XXXXXXXX)
   calendarId: string;
   typeId: string | null;
   typeName: string;
@@ -88,7 +90,6 @@ export interface Appointment {
   personId: string | null;
   source: "public" | "admin";
   seriesId: string | null;
-  cancelToken: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -101,13 +102,6 @@ export interface Person {
   email: string;
   notes: string;
   createdAt: number;
-}
-
-export type TemplateKey = "confirmation" | "change" | "cancel" | "waitlist";
-
-export interface EmailTemplate {
-  subject: string;
-  body: string;
 }
 
 export interface WaitlistEntry {
@@ -131,5 +125,4 @@ export interface BusinessSettings {
   phone: string;
   email: string;
   website: string;
-  icsToken: string;
 }

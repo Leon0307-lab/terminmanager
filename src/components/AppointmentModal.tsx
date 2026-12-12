@@ -2,7 +2,11 @@
 import { useEffect, useState } from "react";
 import { BarcodeSvg, QrImage } from "@/components/Codes";
 import { Field, Modal, StatusBadge, useToast } from "@/components/ui";
-import { adminApi, adminFile, errMsg } from "@/lib/api-client";
+import { slipPdf } from "@/lib/admin-docs";
+import { ConflictError, appBase, audit, callAppointment, createAppointment, deleteAppointment, updateAppointment, upsertPerson } from "@/lib/db";
+import { fbAuth } from "@/lib/firebase-client";
+import { seriesStarts, type Repeat } from "@/lib/series";
+import { errMsg, openPdf } from "@/lib/util";
 import { addDays, formatDateTimeDe, timeToMinutes, utcMsToZoned, zonedToUtcMs } from "@/lib/time";
 import { STATUS_LABEL, STATUS_LIST, type Appointment, type AppointmentStatus, type AppointmentType, type CalendarDoc, type Person } from "@/lib/types";
 
@@ -18,7 +22,7 @@ export interface ModalProps {
 const lines = (a?: Appointment | null) => ({
   calendarId: a?.calendarId ?? "", typeId: a?.typeId ?? "", title: a?.title ?? "", date: "", time: "", durationMin: a?.durationMin ?? 30,
   status: (a?.status ?? "bestaetigt") as AppointmentStatus, firstName: a?.firstName ?? "", lastName: a?.lastName ?? "", phone: a?.phone ?? "",
-  email: a?.email ?? "", reason: a?.reason ?? "", notes: a?.notes ?? "", sendMail: true, repeat: "", repeatCount: 4,
+  email: a?.email ?? "", reason: a?.reason ?? "", notes: a?.notes ?? "", repeat: "", repeatCount: 4,
 });
 
 export function AppointmentModal({ appointment, defaults, calendars, types, persons, onClose }: ModalProps) {
@@ -54,16 +58,34 @@ export function AppointmentModal({ appointment, defaults, calendars, types, pers
       const type = types.find((t) => t.id === f.typeId);
       const common = {
         calendarId: f.calendarId, typeId: f.typeId || null, typeName: type?.name ?? appointment?.typeName ?? "", title: f.title, startMs,
-        durationMin: Number(f.durationMin), status: f.status, firstName: f.firstName, lastName: f.lastName, phone: f.phone, email: f.email,
-        reason: f.reason, notes: f.notes, sendMail: f.sendMail,
+        durationMin: Number(f.durationMin), status: f.status, firstName: f.firstName.trim(), lastName: f.lastName.trim(), phone: f.phone.trim(),
+        email: f.email.trim().toLowerCase(), reason: f.reason, notes: f.notes,
       };
+      const actor = fbAuth().currentUser?.email ?? "admin";
       if (appointment) {
-        const r = await adminApi<{ mail: { sent: boolean } }>(`/api/admin/appointments/${appointment.id}`, { method: "PATCH", body: common });
-        toast(r.mail.sent ? "Gespeichert, E-Mail gesendet." : "Gespeichert.");
+        const r = await updateAppointment(appointment.key, common);
+        void audit(actor, `termin.${r.kind === "none" ? "geaendert" : r.kind}`, appointment.id);
+        toast("Gespeichert.");
       } else {
-        const body = { ...common, repeat: f.repeat ? { every: f.repeat, count: Number(f.repeatCount) } : null };
-        const r = await adminApi<{ appointments: unknown[]; failed: { error: string }[]; mail: { sent: boolean } }>("/api/admin/appointments", { method: "POST", body });
-        toast(`${r.appointments.length} Termin(e) angelegt${r.failed.length ? `, ${r.failed.length} wegen Überschneidung übersprungen` : ""}${r.mail.sent ? ", E-Mail gesendet" : ""}.`, r.failed.length ? "info" : "ok");
+        const personId = common.email ? await upsertPerson(common) : null;
+        const starts = f.repeat ? seriesStarts(startMs, f.repeat as Repeat, Number(f.repeatCount), "Europe/Berlin") : [startMs];
+        const seriesId = starts.length > 1 ? `S-${Date.now().toString(36)}` : null;
+        let ok = 0;
+        let failed = 0;
+        let lastErr = "";
+        for (const st of starts) {
+          try {
+            const created = await createAppointment({ ...common, startMs: st, personId, source: "admin", seriesId });
+            void audit(actor, "termin.angelegt", created.id);
+            ok++;
+          } catch (e) {
+            if (!(e instanceof ConflictError)) throw e;
+            failed++;
+            lastErr = e.message;
+          }
+        }
+        if (ok === 0) throw new ConflictError(lastErr);
+        toast(`${ok} Termin(e) angelegt${failed ? `, ${failed} wegen Überschneidung übersprungen` : ""}.`, failed ? "info" : "ok");
       }
       onClose();
     } catch (e) {
@@ -77,7 +99,8 @@ export function AppointmentModal({ appointment, defaults, calendars, types, pers
     if (!appointment || !confirm("Termin endgültig löschen? (Zum Absagen stattdessen den Status auf „Abgesagt“ setzen.)")) return;
     setBusy(true);
     try {
-      await adminApi(`/api/admin/appointments/${appointment.id}`, { method: "DELETE" });
+      await deleteAppointment(appointment.key);
+      void audit(fbAuth().currentUser?.email ?? "admin", "termin.geloescht", appointment.id);
       toast("Termin gelöscht.");
       onClose();
     } catch (e) {
@@ -86,14 +109,8 @@ export function AppointmentModal({ appointment, defaults, calendars, types, pers
     }
   }
 
-  async function file(path: string) {
-    try { await adminFile(path); } catch (e) { toast(errMsg(e), "error"); }
-  }
-  async function resend() {
-    try {
-      const r = await adminApi<{ mail: { sent: boolean; error?: string; skipped?: string } }>(`/api/admin/appointments/${appointment!.id}/resend`, { method: "POST" });
-      toast(r.mail.sent ? "E-Mail gesendet." : `Nicht gesendet: ${r.mail.error ?? r.mail.skipped ?? "unbekannt"}`, r.mail.sent ? "ok" : "error");
-    } catch (e) { toast(errMsg(e), "error"); }
+  async function pdf() {
+    try { await openPdf(() => slipPdf(appointment!), `Terminzettel-${appointment!.id}.pdf`); } catch (e) { toast(errMsg(e), "error"); }
   }
 
   const end = f.date && f.time ? utcMsToZoned(zonedToUtcMs(f.date, f.time) + Number(f.durationMin) * 60000).time : "";
@@ -101,15 +118,16 @@ export function AppointmentModal({ appointment, defaults, calendars, types, pers
     <Modal title={isNew ? "Neuer Termin" : `Termin ${appointment.id}`} onClose={onClose} wide>
       {appointment && (
         <div className="mb-4 flex flex-wrap items-center gap-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
-          <QrImage value={`${location.origin}/termin/${appointment.id}?t=${appointment.cancelToken}`} size={96} className="rounded border border-slate-200" />
+          <QrImage value={`${appBase()}/termin/?k=${encodeURIComponent(appointment.key)}`} size={96} className="rounded border border-slate-200" />
           <div className="min-w-[180px] flex-1">
             <StatusBadge status={appointment.status} />
             <BarcodeSvg value={appointment.id} height={44} className="mt-2 rounded border border-slate-200" />
             <p className="mt-1 font-mono text-sm font-bold">{appointment.id}</p>
           </div>
           <div className="flex flex-col gap-2">
-            <button className="btn-secondary" onClick={() => file(`/api/admin/appointments/${appointment.id}/pdf`)}>Terminzettel (PDF)</button>
-            <button className="btn-secondary" onClick={resend} disabled={!appointment.email}>Bestätigung erneut senden</button>
+            <button className="btn-secondary" onClick={pdf}>Terminzettel (PDF)</button>
+            <button className="btn-primary" onClick={() => callAppointment(appointment.id, (() => { try { return localStorage.getItem("counter") ?? "Schalter 1"; } catch { return "Schalter 1"; } })()).then(() => toast(`${appointment.id} aufgerufen`)).catch((e) => toast(errMsg(e), "error"))}>🔔 Aufrufen</button>
+            {appointment.phone && <a className="btn-secondary text-center" href={`tel:${appointment.phone.replace(/[^+\d]/g, "")}`}>Anrufen</a>}
           </div>
           <p className="w-full text-xs text-slate-500">Erstellt {formatDateTimeDe(appointment.createdAt)} · {appointment.source === "public" ? "online gebucht" : "intern erfasst"}</p>
         </div>
@@ -128,8 +146,8 @@ export function AppointmentModal({ appointment, defaults, calendars, types, pers
         </Field>
         <Field label="Datum"><input className="input" type="date" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Beginn"><input className="input" type="time" step={300} value={f.time} onChange={(e) => set("time", e.target.value)} /></Field>
-          <Field label="Dauer (Min.)" hint={end && `Ende ${end} Uhr`}><input className="input" type="number" min={5} max={720} step={5} value={f.durationMin} onChange={(e) => set("durationMin", Number(e.target.value))} /></Field>
+          <Field label="Beginn"><input className="input" type="time" step={900} value={f.time} onChange={(e) => set("time", e.target.value)} /></Field>
+          <Field label="Dauer (Min.)" hint={end && `Ende ${end} Uhr`}><input className="input" type="number" min={15} max={720} step={15} value={f.durationMin} onChange={(e) => set("durationMin", Number(e.target.value))} /></Field>
         </div>
         <Field label="Status">
           <select className="input" value={f.status} onChange={(e) => set("status", e.target.value as AppointmentStatus)}>
@@ -163,7 +181,6 @@ export function AppointmentModal({ appointment, defaults, calendars, types, pers
             {f.repeat && <Field label="Anzahl Termine (inkl. erstem)"><input className="input" type="number" min={2} max={52} value={f.repeatCount} onChange={(e) => set("repeatCount", Number(e.target.value))} /></Field>}
           </div>
         )}
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.sendMail} onChange={(e) => set("sendMail", e.target.checked)} /> Kunden per E-Mail benachrichtigen (Bestätigung/Änderung/Absage mit PDF)</label>
       </div>
       {err && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{err}</p>}
       <div className="mt-4 flex flex-wrap justify-between gap-2">

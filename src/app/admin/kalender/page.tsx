@@ -3,7 +3,9 @@ import { DragEvent, useMemo, useState } from "react";
 import { AppointmentModal, nameOf } from "@/components/AppointmentModal";
 import { useAppointmentsRange, useCalendars, usePersons, useTypes } from "@/components/data";
 import { PageTitle, Spinner, cx, useToast } from "@/components/ui";
-import { adminApi, adminFile, errMsg } from "@/lib/api-client";
+import { dayOverviewPdf } from "@/lib/admin-docs";
+import { updateAppointment } from "@/lib/db";
+import { errMsg, openPdf } from "@/lib/util";
 import { holidayOn } from "@/lib/holidays";
 import { addDays, addMonths, formatDateDe, monthName, startOfMonth, startOfWeek, todayStr, utcMsToZoned, weekdayLong, weekdayOf, zonedToUtcMs } from "@/lib/time";
 import type { Appointment } from "@/lib/types";
@@ -56,9 +58,9 @@ export default function KalenderPage() {
     }
     const startMs = zonedToUtcMs(day, time);
     if (startMs === a.startMs) return;
-    if (!confirm(`„${nameOf(a)}“ verschieben auf ${formatDateDe(day)}, ${time} Uhr?${a.email ? "\nDer Kunde erhält eine Änderungs-E-Mail." : ""}`)) return;
+    if (!confirm(`„${nameOf(a)}“ verschieben auf ${formatDateDe(day)}, ${time} Uhr?${a.phone ? "\nBitte den Kunden selbst informieren (Tel. " + a.phone + ")." : ""}`)) return;
     try {
-      await adminApi(`/api/admin/appointments/${a.id}`, { method: "PATCH", body: { startMs } });
+      await updateAppointment(a.key, { startMs });
       toast("Termin verschoben.");
     } catch (err) {
       toast(errMsg(err), "error");
@@ -73,7 +75,7 @@ export default function KalenderPage() {
   return (
     <>
       <PageTitle title="Kalender">
-        <button className="btn-secondary" onClick={() => adminFile(`/api/admin/print?date=${date}`).catch((e) => toast(errMsg(e), "error"))}>🖨️ Tagesübersicht</button>
+        <button className="btn-secondary" onClick={() => openPdf(() => dayOverviewPdf(date), `Tagesuebersicht-${date}.pdf`).catch((e) => toast(errMsg(e), "error"))}>🖨️ Tagesübersicht</button>
         <button className="btn-primary" onClick={() => setCreate({ date, time: "09:00" })}>+ Neuer Termin</button>
       </PageTitle>
       <div className="mb-3 flex flex-wrap items-center gap-2">

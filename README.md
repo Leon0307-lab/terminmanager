@@ -1,87 +1,44 @@
-# Terminmanager
+# Terminmanager – Avdija IT & Digitalservice
 
-Digitaler Terminmanager für Avdija IT & Digitalservice: öffentliches Buchungsportal per QR-Code, Adminbereich mit Kalender,
-Terminzettel als A4-PDF (mit **QR-Code und Code-128-Barcode der Termin-ID**), E-Mails über Resend.
+Terminverwaltung mit Kunden-Buchungsportal (per QR-Code), Terminzetteln (PDF mit QR + Barcode), Check-in per Scan und Aufrufanzeige.
+**Kosten: 0 €** – nur GitHub Pages (Hosting) und Firebase Spark (Firestore + Login). Kein Vercel, kein Server, keine E-Mails.
 
-**Stack:** Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS · Firebase (Firestore, Auth) · Resend · Vercel
-
-## Wichtig: Status
-
-Der Code wurde ohne `npm install` geschrieben (kein Paketzugriff in der Entwicklungsumgebung). Getestet sind die Kernmodule (siehe unten).
-Der erste `npm install && npm run build` bei dir ist der erste echte Gesamtlauf – melde Fehlermeldungen, dann wird nachgebessert.
-
-## Einrichtung
-
-### 1. Lokal starten
-```bash
-npm install
-cp .env.example .env.local   # Werte eintragen (siehe unten)
-npm test                      # Kernlogik-Tests
-npm run dev
-```
-
-### 2. Firebase
-1. [console.firebase.google.com](https://console.firebase.google.com) → Projekt anlegen.
-2. **Firestore** anlegen, Standort in der EU (z. B. `eur3` oder `europe-west3` Frankfurt).
-3. **Authentication** → Anmeldemethode „E-Mail/Passwort“ aktivieren → unter „Users“ dein Konto anlegen.
-4. **Storage wird nicht benötigt** (kein Bezahlplan nötig). Backups liegen in Firestore.
-5. Projekteinstellungen → „Meine Apps“ → Web-App registrieren → die `NEXT_PUBLIC_FIREBASE_*`-Werte übernehmen.
-6. Projekteinstellungen → Dienstkonten → „Neuen privaten Schlüssel generieren“ → `project_id`, `client_email`, `private_key` in
-   `FIREBASE_ADMIN_*` eintragen. **Die JSON-Datei niemals ins Repository legen.**
-7. Regeln und Indizes veröffentlichen: `npm i -g firebase-tools && firebase login && firebase deploy --only firestore`
-   (Projekt vorher mit `firebase use <projekt-id>` wählen).
-8. Admin freischalten (einmalig, danach ab- und anmelden):
-   `node --env-file=.env.local scripts/set-admin.mjs deine@mail.de`
-
-Beim ersten Login legt die App automatisch zwei Kalender (Beruflich, Privat), drei Beispiel-Terminarten und Standard-Öffnungszeiten an.
-
-### 3. Resend (E-Mail)
-1. [resend.com](https://resend.com) → Domain hinzufügen und die DNS-Einträge (SPF/DKIM) setzen, bis sie „verified“ ist.
-2. API-Key erzeugen → `RESEND_API_KEY`; `MAIL_FROM` z. B. `"Avdija IT & Digitalservice <termine@deine-domain.de>"`.
-Ohne diese Werte läuft die App weiter, E-Mails werden dann übersprungen (Terminzettel bleibt per Download verfügbar).
-
-### 4. GitHub + Vercel
-1. Repository pushen (dieses Repo).
-2. [vercel.com](https://vercel.com) → „Add New Project“ → GitHub-Repo importieren. Jeder Push auf `main` deployt automatisch.
-3. Alle Variablen aus `.env.example` unter *Settings → Environment Variables* eintragen (`APP_URL` = deine Vercel-/Eigene-Domain).
-4. Region der Funktionen auf Frankfurt (`fra1`) stellen (Settings → Functions) für EU-Verarbeitung.
-5. `CRON_SECRET` setzen – Vercel ruft damit täglich `/api/cron/backup` auf (siehe `vercel.json`).
-
-### 5. Vor dem Livegang
-- **Impressum** und **Datenschutzerklärung** ausfüllen (`src/app/impressum`, `src/app/datenschutz`) – bewusst ohne Mustertext.
-- Auftragsverarbeitungsverträge mit Google (Firebase), Vercel und Resend abschließen.
-- Einstellungen → Betrieb: Telefon, E-Mail ergänzen; Verfügbarkeit prüfen; Aushang mit QR-Code drucken.
-
-## Funktionsüberblick
-
-| Bereich | Umsetzung |
+## Seiten
+| Adresse | Zweck |
 |---|---|
-| Buchungsportal `/buchen?k=<Code>` | ohne Konto, Terminart, nur freie Zeiten, Pflichtfelder, Einwilligung, Honeypot, Rate-Limit |
-| Doppelbuchungsschutz | Firestore-Transaktion über 5-Minuten-Sperren (`slotLocks`), siehe `src/lib/server/booking.ts` |
-| Termin-ID | `TM-XXXXXXXX`, zufällig, ohne verwechselbare Zeichen (31⁸ Möglichkeiten) |
-| Terminzettel (PDF, A4) | QR-Code (Link zum Termin) + Code-128-Barcode der Termin-ID, Logo, alle Angaben |
-| QR-Code-Inhalt | `…/termin/<ID>?t=<geheimer Token>` → Termin ansehen/absagen; Token schützt vor Erraten |
-| E-Mails | Bestätigung (mit PDF), Änderung, Absage, Warteliste; Vorlagen mit Platzhaltern editierbar |
-| Admin | Dashboard, Kalender Tag/Woche/Monat mit Drag-and-drop, Termine/Suche/Filter, Personen, Warteliste, Statistik |
-| Verfügbarkeit | Wochentage/Zeiten, Pausen, Urlaub, Sperrzeiten, Feiertage NRW, Vorlauf, Vorausbuchung, Puffer, Terminarten |
-| Erweiterungen | Tagesübersicht (PDF mit Barcodes), Serientermine, Warteliste, ICS-Abo, Sammel-PDF aller Terminzettel, Backups (Firestore + JSON-Download), Änderungsprotokoll |
+| `/buchen/?k=<code>` | Kunden-Buchung (QR-Code je Kalender, Aushang als PDF in Einstellungen) |
+| `/termin/?k=<schlüssel>` | Terminstatus, Terminzettel, Absage (QR-Code auf dem Zettel) |
+| `/admin/` | Dashboard, Kalender, Termine, Personen, Warteliste, Verfügbarkeit, Statistik, Einstellungen |
+| `/admin/scan/` | Barcode/QR scannen → „Erschienen“, „Fertig“, Aufrufen |
+| `/admin/aufruf/` | Heutige Termine aufrufen (Signalton auf der Anzeige) |
+| `/anzeige/` | Bildschirm im Wartebereich (zeigt nur Termin-ID + Schalter) |
 
-## Tests
-`npm test` prüft u. a.: Code 128 gegen eine unabhängige Implementierung, Zeitzonen und Sommerzeit, Feiertage, Slot-Berechnung
-(Puffer, Pausen, Urlaub, Vorlauf), Termin-IDs, Terminserien, PDF-Erzeugung (A4, Seitenumbruch, Sonderzeichen).
-**Nicht automatisiert getestet** (braucht echte Dienste): Firestore-Transaktionen, E-Mail-Versand, Login. Manuelle Prüfliste:
+## Einrichtung (einmalig)
+1. **Firebase** → Firestore Database anlegen (Region `eur3`/EU, Produktionsmodus). Storage wird *nicht* gebraucht.
+2. **Authentication** → Sign-in method → *Google* aktivieren (optional E-Mail/Passwort). Unter *Settings → Authorized domains* `leon0307-lab.github.io` hinzufügen.
+3. **Regeln**: Inhalt von `firestore.rules` in Firestore → Regeln einfügen → *Veröffentlichen*. Die Admin-E-Mail steht oben in der Datei (`isAdmin()`); weitere Admins dort eintragen.
+4. **GitHub** → Settings → Pages → Source: *GitHub Actions*. Jeder Push auf `main` baut und veröffentlicht automatisch unter `https://leon0307-lab.github.io/terminmanager/`.
+   *Achtung:* GitHub Pages ist im kostenlosen Tarif nur für **öffentliche** Repos verfügbar. Alternative bei privatem Repo: Firebase Hosting (ebenfalls kostenlos).
+5. Impressum/Datenschutz (`src/app/impressum`, `src/app/datenschutz`) mit echten Angaben füllen.
+6. Erstes Login als Admin: Kalender, Terminarten und Einstellungen werden automatisch angelegt.
 
-1. Zwei Browser-Tabs: denselben Slot gleichzeitig buchen → genau einer gewinnt, der andere bekommt „bereits belegt“.
-2. Buchung durchführen → E-Mail mit PDF kommt an; QR-Code des Zettels mit dem Handy scannen → Terminseite öffnet sich.
-3. Barcode mit Scanner/App lesen → liefert die Termin-ID.
-4. Termin im Kalender per Drag-and-drop verschieben → Änderungs-E-Mail; Termin absagen → Slot wird wieder frei.
-5. Urlaub eintragen → Tage erscheinen im Portal nicht mehr buchbar.
+Die Firebase-Web-Konfiguration in `src/lib/firebase-client.ts` ist öffentlich (kein Geheimnis); abgesichert wird alles über die Firestore-Regeln. Per `NEXT_PUBLIC_FIREBASE_*`-Variablen überschreibbar. **Service-Account-Schlüssel werden nicht benötigt und gehören nie ins Repo.**
 
-## Später: Mitarbeiter
-Datenmodell ist vorbereitet: jeder Kalender hat `ownerUid`/`memberUids`, eigene Verfügbarkeit und Terminarten sind kalenderbezogen.
-Ergänzen: Rollen-Claim (z. B. `role: "staff"`), Regeln/`requireAdmin` auf Kalender-Mitgliedschaft einschränken, Einladung per Auth.
+## Wie es funktioniert (ohne Server)
+- Alles läuft im Browser gegen Firestore; **die Sicherheitsregeln ersetzen die Server-Logik**.
+- Termin-ID `TM-XXXXXXXX` (Anzeige/Barcode). Das Dokument selbst hat einen geheimen 32-stelligen Schlüssel, der nur im QR-Link steckt.
+- **Doppelbuchungsschutz:** je Kalender und 15 Minuten ein Sperr-Dokument. Die Regeln lassen einen öffentlichen Termin nur zu, wenn alle seine Abschnitte in derselben Transaktion *neu* gesperrt werden.
+- PDFs, QR, Code128, ICS und Backup entstehen im Browser.
 
-## Sicherheit
-- Keine Schlüssel im Code; `.env*` ist in `.gitignore`.
-- Firestore: Clients dürfen nur als Admin lesen/schreiben; Termine und Sperren schreibt ausschließlich der Server.
-- Öffentliche Termin-Links sind nur mit geheimem Token zugänglich; Fehlermeldungen verraten nicht, ob eine ID existiert.
+## Ehrliche Grenzen
+- **Kein Spam-/Rate-Limit** (nur Honeypot). Bots könnten Termine oder Sperren anlegen; „Aufräumen“ in den Einstellungen entfernt verwaiste Sperren. Später: Firebase App Check.
+- **Öffnungszeiten** werden nur in der Oberfläche geprüft; die Regeln verhindern nur Überschneidungen, ungültige Daten und falsche Terminarten.
+- Online buchbare Termine: 15–60 Minuten, in 15er-Schritten. Kein Puffer.
+- Vom Kunden abgesagte Termine geben ihr Zeitfenster erst frei, wenn der Adminbereich geöffnet wird.
+- Gründe von Sperren/Urlaub sind öffentlich lesbar (Verfügbarkeit ist öffentlich). Neutral formulieren.
+- Keine E-Mails, kein automatisches Backup, kein ICS-Abo: Backup und ICS-Export als Download in den Einstellungen (regelmäßig sichern!).
+- Die Regeln konnten ohne Emulator nicht automatisch getestet werden. Nach dem Veröffentlichen: Testbuchung, zweite Buchung desselben Slots (muss scheitern), Absage.
+
+## Entwicklung
+`npm install`, `npm test` (Zeit, Slots, Code128, PDF, ICS …), `npm run dev`, `npm run build` (statischer Export nach `out/`).
+Für Unterordner-Hosting: `NEXT_PUBLIC_BASE_PATH=/terminmanager`.

@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { AppointmentModal, nameOf } from "@/components/AppointmentModal";
 import { useAppointmentsRange, useCalendars, usePersons, useTypes, useWaitlist } from "@/components/data";
 import { Card, Empty, PageTitle, Spinner, StatusBadge } from "@/components/ui";
-import { adminFile } from "@/lib/api-client";
+import { dayOverviewPdf } from "@/lib/admin-docs";
+import { openPdf } from "@/lib/util";
 import { addDays, formatDateLongDe, startOfWeek, todayStr, utcMsToZoned, weekdayShort, zonedToUtcMs } from "@/lib/time";
 import type { Appointment } from "@/lib/types";
 
@@ -31,8 +32,8 @@ export default function Dashboard() {
   return (
     <>
       <PageTitle title="Dashboard">
-        <button className="btn-secondary" onClick={() => adminFile(`/api/admin/print?date=${today}`)}>🖨️ Tagesübersicht drucken</button>
-        <Link href="/admin/kalender" className="btn-primary">+ Neuer Termin</Link>
+        <button className="btn-secondary" onClick={() => openPdf(() => dayOverviewPdf(today), `Tagesuebersicht-${today}.pdf`).catch((e) => alert(e instanceof Error ? e.message : "Fehler"))}>🖨️ Tagesübersicht drucken</button>
+        <Link href="/admin/kalender/" className="btn-primary">+ Neuer Termin</Link>
       </PageTitle>
       {appts.error && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{appts.error}</p>}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
