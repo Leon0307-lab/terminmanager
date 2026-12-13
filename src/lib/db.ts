@@ -125,6 +125,8 @@ export async function createAppointment(input: NewAppointment, nowMs: number = D
     endMs: input.startMs + input.durationMin * 60000,
     lockEndMs: lockEnd(input.startMs, input.durationMin, 0),
     durationMin: input.durationMin,
+    lockUnit: unitOf(input.startMs),
+    lockCount: input.durationMin / 15,
     status: input.status,
     firstName: input.firstName,
     lastName: input.lastName,
@@ -176,6 +178,8 @@ export async function updateAppointment(key: string, patch: Patch, nowMs = Date.
     if (merged.durationMin % 15 !== 0) throw new Error("Die Dauer muss ein Vielfaches von 15 Minuten sein.");
     merged.endMs = merged.startMs + merged.durationMin * 60000;
     merged.lockEndMs = lockEnd(merged.startMs, merged.durationMin, 0);
+    merged.lockUnit = unitOf(merged.startMs);
+    merged.lockCount = merged.durationMin / 15;
 
     const oldLocks = old.status === "abgesagt" ? [] : lockRefs(db, old.calendarId, old.startMs, old.durationMin);
     const newLocks = merged.status === "abgesagt" ? [] : lockRefs(db, merged.calendarId, merged.startMs, merged.durationMin);

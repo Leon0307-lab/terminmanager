@@ -78,9 +78,9 @@ service cloud.firestore {
     function publicCreateOk(key, d) {
       return key.size() == 32
         && d.keys().hasOnly(['key', 'id', 'calendarId', 'typeId', 'typeName', 'title', 'startMs', 'endMs', 'lockEndMs', 'durationMin', 'status',
-                             'firstName', 'lastName', 'phone', 'email', 'reason', 'notes', 'personId', 'source', 'seriesId', 'createdAt', 'updatedAt'])
+                             'firstName', 'lastName', 'phone', 'email', 'reason', 'notes', 'personId', 'source', 'seriesId', 'createdAt', 'updatedAt', 'lockUnit', 'lockCount'])
         && d.keys().hasAll(['key', 'id', 'calendarId', 'typeId', 'typeName', 'title', 'startMs', 'endMs', 'lockEndMs', 'durationMin', 'status',
-                            'firstName', 'lastName', 'phone', 'email', 'reason', 'notes', 'personId', 'source', 'seriesId', 'createdAt', 'updatedAt'])
+                            'firstName', 'lastName', 'phone', 'email', 'reason', 'notes', 'personId', 'source', 'seriesId', 'createdAt', 'updatedAt', 'lockUnit', 'lockCount'])
         && d.key == key
         && d.id is string && d.id.matches('^TM-[A-HJKMNP-Z2-9]{8}$')
         && d.status == 'gebucht' && d.source == 'public'
@@ -94,6 +94,8 @@ service cloud.firestore {
         && d.durationMin is int && d.durationMin >= 15 && d.durationMin <= 60 && d.durationMin % 15 == 0
         && d.endMs == d.startMs + d.durationMin * 60000
         && d.lockEndMs == d.endMs
+        && d.lockUnit is int && d.lockUnit * 900000 == d.startMs
+        && d.lockCount is int && d.lockCount >= 1 && d.lockCount <= 4 && d.lockCount * 15 == d.durationMin
         && d.createdAt is int && d.updatedAt is int
         && typeAllowed(d)
         && locksTaken(d);
@@ -116,12 +118,10 @@ service cloud.firestore {
     // vorher nicht vorhanden (exists) und danach vorhanden (existsAfter). So lässt sich kein bereits
     // belegter Zeitraum überbuchen. (höchstens 4 Abschnitte = 8 Zugriffe, zusammen 10)
     function locksTaken(d) {
-      let n = d.durationMin / 15;
-      let u0 = math.floor(d.startMs / 900000);
-      return lockFresh(d.calendarId, u0, 0, n)
-        && lockFresh(d.calendarId, u0, 1, n)
-        && lockFresh(d.calendarId, u0, 2, n)
-        && lockFresh(d.calendarId, u0, 3, n);
+      return lockFresh(d.calendarId, d.lockUnit, 0, d.lockCount)
+        && lockFresh(d.calendarId, d.lockUnit, 1, d.lockCount)
+        && lockFresh(d.calendarId, d.lockUnit, 2, d.lockCount)
+        && lockFresh(d.calendarId, d.lockUnit, 3, d.lockCount);
     }
 
     function lockFresh(calendarId, u0, k, n) {

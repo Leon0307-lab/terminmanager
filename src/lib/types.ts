@@ -80,6 +80,8 @@ export interface Appointment {
   endMs: number; // Terminende
   lockEndMs: number; // Ende inkl. Puffer (für Doppelbuchungsschutz)
   durationMin: number;
+  lockUnit?: number; // startMs / 15 min (für die Sperr-Dokumente und die Sicherheitsregeln)
+  lockCount?: number; // Anzahl 15-Minuten-Abschnitte
   status: AppointmentStatus;
   firstName: string;
   lastName: string;
