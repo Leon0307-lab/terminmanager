@@ -319,11 +319,17 @@ export async function findAppointment(raw: string): Promise<Appointment | null> 
   const m = code.match(/[?&]k=([A-Za-z0-9]{32})/);
   if (m) return getAppointmentByKey(m[1]);
   if (/^[A-Za-z0-9]{32}$/.test(code)) return getAppointmentByKey(code);
-  const id = code.toUpperCase().match(/TM-[A-Z0-9]{8}/)?.[0];
-  if (!id) return null;
-  const snap = await getDocs(query(collection(fbDb(), "appointments"), where("id", "==", id), limit(1)));
-  const d = snap.docs[0];
-  return d ? { ...(d.data() as Appointment), key: d.id } : null;
+  // Scanner mit falschem Tastaturlayout liefern oft andere Sonderzeichen statt "-" (z. B. ß oder /) und vertauschen Y/Z.
+  // Darum: nur Buchstaben und Ziffern vergleichen und beide Y/Z-Varianten probieren.
+  const m2 = code.toUpperCase().replace(/[^A-Z0-9]/g, "").match(/TM([A-Z0-9]{8})/);
+  if (!m2) return null;
+  const swapped = m2[1].replace(/[YZ]/g, (c) => (c === "Y" ? "Z" : "Y"));
+  for (const part of Array.from(new Set([m2[1], swapped]))) {
+    const snap = await getDocs(query(collection(fbDb(), "appointments"), where("id", "==", `TM-${part}`), limit(1)));
+    const d = snap.docs[0];
+    if (d) return { ...(d.data() as Appointment), key: d.id };
+  }
+  return null;
 }
 
 export interface CallDoc {

@@ -58,23 +58,46 @@ export function unlockSpeech(): void {
   } catch { /* nicht unterstützt */ }
 }
 
-/** „TM-7K4Q9X2M“ → „T M, 7, K, 4, Q, 9, X, 2, M“, damit jedes Zeichen einzeln gesprochen wird. */
+const LETTER: Record<string, string> = {
+  A: "A", B: "Be", C: "Ze", D: "De", E: "E", F: "Eff", G: "Ge", H: "Ha", J: "Jott", K: "Ka", M: "Em", N: "En", P: "Pe",
+  Q: "Ku", R: "Err", S: "Ess", T: "Te", U: "U", V: "Fau", W: "We", X: "Iks", Y: "Üpsilon", Z: "Zett",
+};
+const DIGIT = ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun"];
+
+/** „TM-7K4Q9X2M“ → „Te Em. sieben Ka vier Ku. neun Iks zwei Em“ (deutsche Buchstabennamen, kurze Gruppen). */
 export function spellId(id: string): string {
-  return id.replace(/^TM-/, "TM").split("").join(", ");
+  const chars = id.replace(/^TM-/, "").split("").map((c) => (/\d/.test(c) ? DIGIT[Number(c)] : LETTER[c] ?? c));
+  const groups: string[] = [];
+  for (let i = 0; i < chars.length; i += 4) groups.push(chars.slice(i, i + 4).join(" "));
+  return `Te Em. ${groups.join(". ")}`;
 }
 
-export function speakCall(number: string, counter: string, times = 2): void {
+/** Deutsche Stimmen des Geräts, beste zuerst (Natural/Online/Google/Premium vor einfachen Systemstimmen). */
+export function germanVoices(): SpeechSynthesisVoice[] {
+  try {
+    const score = (v: SpeechSynthesisVoice) =>
+      (/natural|neural|online/i.test(v.name) ? 40 : 0) + (/google/i.test(v.name) ? 30 : 0) + (/premium|enhanced|erweitert/i.test(v.name) ? 25 : 0) +
+      (/katja|conrad|amala|anna|petra|marlene|vicki|hedda/i.test(v.name) ? 10 : 0) + (v.lang.toLowerCase().replace("_", "-") === "de-de" ? 5 : 0) + (v.localService ? 0 : 3);
+    return window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith("de")).sort((a, b) => score(b) - score(a));
+  } catch {
+    return [];
+  }
+}
+
+export function speakCall(number: string, counter: string, times = 2, voiceName = ""): void {
   try {
     const synth = window.speechSynthesis;
     if (!synth) return;
     synth.cancel();
-    const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith("de"));
-    const text = `Termin ${spellId(number)}${counter ? `, bitte zu ${counter}` : ""}.`;
+    const voices = germanVoices();
+    const voice = voices.find((v) => v.name === voiceName) ?? voices[0];
+    const text = `Nummer. ${spellId(number)}.${counter ? ` Bitte zu ${counter}.` : ""}`;
     for (let i = 0; i < times; i++) {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = "de-DE";
       if (voice) u.voice = voice;
-      u.rate = 0.85;
+      u.rate = 0.9;
+      u.pitch = 1;
       synth.speak(u);
     }
   } catch { /* nicht unterstützt */ }

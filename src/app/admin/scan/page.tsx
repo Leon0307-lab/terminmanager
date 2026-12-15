@@ -19,6 +19,7 @@ export default function ScanPage() {
   const [code, setCode] = useState("");
   const [appt, setAppt] = useState<Appointment | null>(null);
   const [msg, setMsg] = useState("");
+  const [raw, setRaw] = useState("");
   const [auto, setAuto] = useState(false);
   const [counter, setCounter] = useState("Schalter 1");
   const [cam, setCam] = useState(false);
@@ -37,11 +38,13 @@ export default function ScanPage() {
     } catch (e) { toast(errMsg(e), "error"); }
   }, [toast]);
 
-  const lookup = useCallback(async (raw: string) => {
+  const lookup = useCallback(async (code: string) => {
     setMsg("");
+    setRaw(code.trim());
     try {
-      const a = await findAppointment(raw);
-      if (!a) { setAppt(null); setMsg(`Kein Termin gefunden für „${raw.trim()}“.`); return; }
+      const a = await findAppointment(code);
+      if (!a) { setAppt(null); setMsg(`Kein Termin gefunden für „${code.trim()}“. Prüfe Tastaturlayout des Scanners (Y/Z, Bindestrich) oder gib die Termin-ID von Hand ein.`); return; }
+      try { navigator.vibrate?.(60); } catch { /* ignorieren */ }
       setAppt(a);
       if (auto && (a.status === "gebucht" || a.status === "bestaetigt")) await setStatus(a, "erschienen");
     } catch (e) { setMsg(errMsg(e)); }
@@ -54,31 +57,71 @@ export default function ScanPage() {
     void lookup(c);
   }
 
-  // Kamera-Scan (Chrome/Edge/Android; iOS-Safari unterstützt BarcodeDetector nicht -> USB-Scanner oder Eingabe)
+  // Hardware-Scanner (tippen wie eine Tastatur): auch ohne Fokus im Eingabefeld erkennen.
+  // Schnelle Tastenfolge + Enter = Scan. Eingaben in anderen Feldern bleiben unberührt.
+  useEffect(() => {
+    let buf = "";
+    let last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement;
+      const own = t === input.current;
+      if (!own && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      const now = Date.now();
+      if (now - last > 120) buf = "";
+      last = now;
+      if (e.key === "Enter") {
+        if (!own && buf.length >= 6) { e.preventDefault(); void lookup(buf); }
+        buf = "";
+      } else if (e.key.length === 1) buf += e.key;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lookup]);
+
+  // Kamera-Scan: eingebauter BarcodeDetector (Chrome/Android) oder ZXing (alle anderen Browser, auch iPad/Safari, Firefox, Windows)
   useEffect(() => {
     if (!cam) return;
-    const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
-    if (!BD) { setMsg("Dieser Browser kann Barcodes nicht per Kamera lesen. Bitte Scanner oder Eingabefeld nutzen."); setCam(false); return; }
-    const det = new BD({ formats: ["code_128", "qr_code"] });
-    let stream: MediaStream | null = null;
-    let stop = false;
+    let stopped = false;
+    let cleanup: () => void = () => undefined;
     let last = "";
     let lastAt = 0;
+    const found = (v: string) => {
+      if (v && (v !== last || Date.now() - lastAt > 4000)) { last = v; lastAt = Date.now(); void lookup(v); }
+    };
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-        if (!video.current) return;
-        video.current.srcObject = stream;
-        await video.current.play();
-        while (!stop) {
-          const found = await det.detect(video.current).catch(() => []);
-          const v = found[0]?.rawValue;
-          if (v && (v !== last || Date.now() - lastAt > 4000)) { last = v; lastAt = Date.now(); void lookup(v); }
-          await new Promise((r) => setTimeout(r, 300));
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("Kamerazugriff erfordert HTTPS und einen aktuellen Browser.");
+        const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
+        if (BD && video.current) {
+          const det = new BD({ formats: ["code_128", "qr_code"] });
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+          video.current.srcObject = stream;
+          await video.current.play();
+          cleanup = () => stream.getTracks().forEach((t) => t.stop());
+          while (!stopped && video.current) {
+            const res = await det.detect(video.current).catch(() => []);
+            if (res[0]) found(res[0].rawValue);
+            await new Promise((r) => setTimeout(r, 250));
+          }
+          return;
         }
-      } catch (e) { setMsg(`Kamera nicht verfügbar: ${errMsg(e)}`); setCam(false); }
+        const { BrowserMultiFormatReader } = await import("@zxing/browser");
+        const { BarcodeFormat, DecodeHintType } = await import("@zxing/library");
+        const hints = new Map<DecodeHintType, unknown>();
+        hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.CODE_128, BarcodeFormat.QR_CODE]);
+        hints.set(DecodeHintType.TRY_HARDER, true);
+        const reader = new BrowserMultiFormatReader(hints);
+        const controls = await reader.decodeFromConstraints({ video: { facingMode: "environment" } }, video.current!, (result) => {
+          if (result) found(result.getText());
+        });
+        if (stopped) controls.stop();
+        cleanup = () => controls.stop();
+      } catch (e) {
+        if (!stopped) { setMsg(`Kamera nicht verfügbar: ${errMsg(e)}`); setCam(false); }
+      }
     })();
-    return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()); };
+    return () => { stopped = true; cleanup(); };
   }, [cam, lookup]);
 
   const z = appt ? utcMsToZoned(appt.startMs) : null;
@@ -99,6 +142,7 @@ export default function ScanPage() {
           <label className="block text-sm">Schalter / Raum für Aufrufe
             <input className="input mt-1" value={counter} onChange={(e) => { setCounter(e.target.value); lsSet("counter", e.target.value); }} />
           </label>
+          {raw && <p className="text-xs text-slate-500">Zuletzt empfangen: <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">{raw}</code></p>}
           {msg && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{msg}</p>}
         </div>
 

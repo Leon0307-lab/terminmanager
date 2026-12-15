@@ -2,7 +2,7 @@
 // Öffentliche Aufrufanzeige für den Bildschirm im Wartebereich. Zeigt nur Termin-IDs und Schalter.
 import { collection, limit, onSnapshot, orderBy, query } from "firebase/firestore";
 import { useEffect, useRef, useState } from "react";
-import { playChime, speakCall, unlockAudio, unlockSpeech } from "@/lib/beep";
+import { germanVoices, playChime, speakCall, unlockAudio, unlockSpeech } from "@/lib/beep";
 import type { CallDoc } from "@/lib/db";
 import { fbDb } from "@/lib/firebase-client";
 import { asset } from "@/lib/util";
@@ -19,7 +19,17 @@ export default function AnzeigePage() {
   const [voice, setVoice] = useState(true);
   const voiceRef = useRef(true);
   voiceRef.current = voice;
-  useEffect(() => { try { setVoice(localStorage.getItem("voice") !== "0"); } catch { /* ignorieren */ } }, []);
+  const [voiceName, setVoiceName] = useState("");
+  const voiceNameRef = useRef("");
+  voiceNameRef.current = voiceName;
+  const [voiceList, setVoiceList] = useState<string[]>([]);
+  useEffect(() => {
+    try { setVoice(localStorage.getItem("voice") !== "0"); setVoiceName(localStorage.getItem("voiceName") ?? ""); } catch { /* ignorieren */ }
+    const load = () => setVoiceList(germanVoices().map((v) => v.name));
+    load();
+    window.speechSynthesis?.addEventListener?.("voiceschanged", load);
+    return () => window.speechSynthesis?.removeEventListener?.("voiceschanged", load);
+  }, []);
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -42,7 +52,7 @@ export default function AnzeigePage() {
             playChime();
             const c = snap.docs[0]?.data() as { number?: string; counter?: string } | undefined;
             // Ansage erst nach dem Signalton (ca. 2 Sekunden)
-            if (voiceRef.current && c?.number) setTimeout(() => speakCall(c.number!, c.counter ?? ""), 2200);
+            if (voiceRef.current && c?.number) setTimeout(() => speakCall(c.number!, c.counter ?? "", 2, voiceNameRef.current), 2200);
           }
         }
       },
@@ -93,9 +103,20 @@ export default function AnzeigePage() {
         </button>
       )}
       {sound && (
-        <button className="fixed bottom-6 left-48 rounded-full bg-slate-800 px-4 py-2 text-sm text-slate-300" onClick={(e) => { e.stopPropagation(); const v = !voice; setVoice(v); try { localStorage.setItem("voice", v ? "1" : "0"); } catch { /* ignorieren */ } if (v) speakCall("TM-7K4Q9X2M", "Schalter 1", 1); }}>
+        <button className="fixed bottom-6 left-48 rounded-full bg-slate-800 px-4 py-2 text-sm text-slate-300" onClick={(e) => { e.stopPropagation(); const v = !voice; setVoice(v); try { localStorage.setItem("voice", v ? "1" : "0"); } catch { /* ignorieren */ } if (v) speakCall("TM-7K4Q9X2M", "Schalter 1", 1, voiceName); }}>
           🗣️ Stimme: {voice ? "an" : "aus"}
         </button>
+      )}
+      {sound && voice && voiceList.length > 0 && (
+        <select
+          className="fixed bottom-6 left-[22rem] max-w-[16rem] rounded-full bg-slate-800 px-3 py-2 text-sm text-slate-300"
+          value={voiceName}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => { setVoiceName(e.target.value); try { localStorage.setItem("voiceName", e.target.value); } catch { /* ignorieren */ } speakCall("TM-7K4Q9X2M", "Schalter 1", 1, e.target.value); }}
+        >
+          <option value="">Stimme: automatisch (beste)</option>
+          {voiceList.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
       )}
       {!sound && (
         <button className="fixed bottom-6 right-6 rounded-full bg-amber-400 px-6 py-3 font-semibold text-slate-900 shadow-lg" onClick={() => { setSound(unlockAudio()); unlockSpeech(); }}>
