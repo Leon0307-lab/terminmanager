@@ -108,7 +108,7 @@ export default function ScanPage() {
         }
         const { BrowserMultiFormatReader } = await import("@zxing/browser");
         const { BarcodeFormat, DecodeHintType } = await import("@zxing/library");
-        const hints = new Map<DecodeHintType, unknown>();
+        const hints = new Map();
         hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.CODE_128, BarcodeFormat.QR_CODE]);
         hints.set(DecodeHintType.TRY_HARDER, true);
         const reader = new BrowserMultiFormatReader(hints);
