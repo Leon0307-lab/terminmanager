@@ -7,6 +7,8 @@ export const metadata: Metadata = {
   title: { default: "Terminmanager", template: "%s · Terminmanager" },
   description: "Termine online buchen – schnell, ohne Konto.",
   robots: { index: false, follow: false },
+  appleWebApp: { capable: true, title: "Termine", statusBarStyle: "default" },
+  applicationName: "Termine",
 };
 
 export const viewport: Viewport = {
